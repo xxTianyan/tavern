@@ -21,5 +21,5 @@ if (existsSync(dist)) {
 }
 
 await app.listen({ host: '0.0.0.0', port: config.port });
-console.log(`Tavern 已启动：http://localhost:${config.port}`);
+console.log(`一梦已启动：http://localhost:${config.port}`);
 console.log(`模型服务：${config.koboldUrl}`);

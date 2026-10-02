@@ -1,6 +1,6 @@
-# Tavern
+# 一梦
 
-一个只给自己用的互动小说 Tavern。模型运行在家里的 Windows 电脑上（KoboldCpp），用 iPhone 在局域网里像读纸书一样读和写故事。
+一个只给自己用的互动小说应用（项目代号 Tavern）。模型运行在家里的 Windows 电脑上（KoboldCpp），用 iPhone 在局域网里像读纸书一样读和写故事。
 
 - 产品需求：[PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md)
 - 技术方案：[TECH_DESIGN.md](TECH_DESIGN.md)
