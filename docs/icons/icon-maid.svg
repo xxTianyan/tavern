@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1707" height="1707" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="70%">
+      <stop offset="0" stop-color="#fbf1e2"/>
+      <stop offset="1" stop-color="#ecd9bf"/>
+    </radialGradient>
+    <linearGradient id="hair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5a3b2e"/>
+      <stop offset="1" stop-color="#3e271f"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+
+  <!-- hair, back -->
+  <path d="M232 520 C214 330 340 196 512 196 C684 196 810 330 792 520 C786 640 800 760 770 840 L640 840 L640 600 L384 600 L384 840 L254 840 C224 760 238 640 232 520 Z" fill="url(#hair)"/>
+
+  <!-- dress -->
+  <path d="M262 1024 C270 870 370 790 512 790 C654 790 754 870 762 1024 Z" fill="#33303d"/>
+  <path d="M410 1024 C414 912 452 846 512 846 C572 846 610 912 614 1024 Z" fill="#fffaf2"/>
+  <path d="M430 930 C470 950 554 950 594 930" fill="none" stroke="#eadfce" stroke-width="8" stroke-linecap="round"/>
+  <!-- collar -->
+  <path d="M512 792 L420 800 C430 850 470 872 512 850 Z" fill="#fffaf2"/>
+  <path d="M512 792 L604 800 C594 850 554 872 512 850 Z" fill="#fffaf2"/>
+  <!-- neck -->
+  <rect x="478" y="720" width="68" height="84" rx="20" fill="#f6d6c4"/>
+  <!-- bow -->
+  <path d="M512 818 L456 792 C446 820 446 846 456 862 Z" fill="#c4574a"/>
+  <path d="M512 818 L568 792 C578 820 578 846 568 862 Z" fill="#c4574a"/>
+  <circle cx="512" cy="826" r="17" fill="#a8443a"/>
+
+  <!-- face -->
+  <path d="M290 470 C290 340 390 300 512 300 C634 300 734 340 734 470 C734 610 650 724 512 724 C374 724 290 610 290 470 Z" fill="#ffe9da"/>
+
+  <!-- side locks -->
+  <path d="M290 430 C262 520 262 640 300 760 C320 700 330 600 322 500 Z" fill="url(#hair)"/>
+  <path d="M734 430 C762 520 762 640 724 760 C704 700 694 600 702 500 Z" fill="url(#hair)"/>
+
+  <!-- bangs -->
+  <path d="M280 500 C262 320 380 228 512 228 C644 228 762 320 744 500
+           C724 450 712 430 690 412 C680 446 662 468 640 478
+           C636 438 620 410 596 392 C584 432 560 456 530 466
+           C534 430 524 404 506 388 C488 420 462 446 428 458
+           C430 420 420 396 404 384 C384 418 360 444 330 456
+           C324 430 316 414 304 404 C292 430 284 462 280 500 Z" fill="url(#hair)"/>
+  <path d="M400 300 C440 270 500 262 548 270" fill="none" stroke="#7a5444" stroke-width="10" stroke-linecap="round" opacity="0.6"/>
+
+  <!-- headdress -->
+  <path d="M296 306 C380 226 644 226 728 306 L716 330 C640 262 384 262 308 330 Z" fill="#fffaf2"/>
+  <g fill="#fffaf2">
+  <circle cx="300" cy="290" r="22"/>
+  <circle cx="335" cy="270" r="22"/>
+  <circle cx="371" cy="254" r="22"/>
+  <circle cx="406" cy="242" r="22"/>
+  <circle cx="441" cy="233" r="22"/>
+  <circle cx="477" cy="228" r="22"/>
+  <circle cx="512" cy="226" r="22"/>
+  <circle cx="547" cy="228" r="22"/>
+  <circle cx="583" cy="233" r="22"/>
+  <circle cx="618" cy="242" r="22"/>
+  <circle cx="653" cy="254" r="22"/>
+  <circle cx="689" cy="270" r="22"/>
+  <circle cx="724" cy="290" r="22"/>
+  </g>
+  <path d="M304 318 C384 246 640 246 720 318" fill="none" stroke="#e8dccb" stroke-width="5" stroke-dasharray="2 14" stroke-linecap="round"/>
+  <path d="M306 296 C386 220 638 220 718 296" fill="none" stroke="#c4574a" stroke-width="7" stroke-linecap="round" opacity="0.75"/>
+
+  <!-- eyes -->
+  <g>
+    <ellipse cx="418" cy="556" rx="46" ry="60" fill="#3a2530"/>
+    <ellipse cx="418" cy="578" rx="34" ry="34" fill="#9a5c44"/>
+    <circle cx="402" cy="532" r="17" fill="#ffffff"/>
+    <circle cx="436" cy="588" r="8" fill="#ffffff"/>
+    <ellipse cx="606" cy="556" rx="46" ry="60" fill="#3a2530"/>
+    <ellipse cx="606" cy="578" rx="34" ry="34" fill="#9a5c44"/>
+    <circle cx="590" cy="532" r="17" fill="#ffffff"/>
+    <circle cx="624" cy="588" r="8" fill="#ffffff"/>
+    <path d="M366 504 C388 486 448 484 470 502" fill="none" stroke="#3a2530" stroke-width="11" stroke-linecap="round"/>
+    <path d="M554 502 C576 484 636 486 658 504" fill="none" stroke="#3a2530" stroke-width="11" stroke-linecap="round"/>
+  </g>
+  <!-- blush -->
+  <ellipse cx="362" cy="636" rx="38" ry="20" fill="#f4a39a" opacity="0.55"/>
+  <ellipse cx="662" cy="636" rx="38" ry="20" fill="#f4a39a" opacity="0.55"/>
+  <!-- mouth -->
+  <path d="M490 640 Q501 654 512 642 Q523 654 534 640" fill="none" stroke="#9a4a42" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

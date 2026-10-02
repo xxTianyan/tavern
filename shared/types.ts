@@ -80,3 +80,54 @@ export type GenEvent =
   | { type: 'token'; text: string }
   | { type: 'done'; beat: Beat | null; stopped: boolean }
   | { type: 'error'; message: string };
+
+// ---------- characters ----------
+
+export type CharacterKind = 'character' | 'persona';
+
+export interface CharacterFields {
+  name: string;
+  age: string;
+  summary: string;
+  appearance: string;
+  personality: string;
+  speech: string;
+  background: string;
+  scenario: string;
+  firstMessage: string;
+  example: string;
+  notes: string;
+}
+
+export interface Character extends CharacterFields {
+  id: number;
+  kind: CharacterKind;
+  color: string;
+  avatarUrl: string | null;
+  brief: string;
+  adult: boolean;
+  source: 'manual' | 'import' | 'generated';
+  updatedAt: string;
+}
+
+export interface CharacterInput extends CharacterFields {
+  kind: CharacterKind;
+  adult: boolean;
+  brief?: string;
+  source?: Character['source'];
+  // New avatar as base64 PNG; null removes it; undefined keeps the current one.
+  avatar?: string | null;
+  // Original SillyTavern card, kept so fields we don't edit survive export.
+  card?: unknown;
+}
+
+export interface CharacterCandidate {
+  name: string;
+  gender: string;
+  age: number;
+  summary: string;
+  appearance: string;
+  personality: string;
+  speech: string;
+  background: string;
+}

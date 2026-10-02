@@ -1,17 +1,29 @@
-// Minimal hash router: #/ (library), #/story/3, #/new, #/characters, #/settings.
+import type { CharacterKind } from '../../../shared/types.ts';
+
+// Minimal hash router.
 export type Route =
   | { name: 'library' }
   | { name: 'story'; id: number }
   | { name: 'new' }
-  | { name: 'characters' }
+  | { name: 'characters'; kind: CharacterKind }
+  | { name: 'character'; id: number }
+  | { name: 'characterNew'; kind: CharacterKind }
+  | { name: 'characterGenerate'; kind: CharacterKind }
   | { name: 'settings' };
 
+const kindOf = (s?: string): CharacterKind => (s === 'persona' ? 'persona' : 'character');
+
 function parse(hash: string): Route {
-  const parts = hash.replace(/^#\/?/, '').split('/');
-  if (parts[0] === 'story' && Number(parts[1])) return { name: 'story', id: Number(parts[1]) };
-  if (parts[0] === 'new') return { name: 'new' };
-  if (parts[0] === 'characters') return { name: 'characters' };
-  if (parts[0] === 'settings') return { name: 'settings' };
+  const [a, b, c] = hash.replace(/^#\/?/, '').split('/');
+  if (a === 'story' && Number(b)) return { name: 'story', id: Number(b) };
+  if (a === 'new') return { name: 'new' };
+  if (a === 'settings') return { name: 'settings' };
+  if (a === 'characters') {
+    if (b === 'new') return { name: 'characterNew', kind: kindOf(c) };
+    if (b === 'generate') return { name: 'characterGenerate', kind: kindOf(c) };
+    if (Number(b)) return { name: 'character', id: Number(b) };
+    return { name: 'characters', kind: kindOf(b) };
+  }
   return { name: 'library' };
 }
 
@@ -24,9 +36,8 @@ window.addEventListener('hashchange', () => {
 export function go(path: string, replace = false): void {
   if (replace) {
     history.replaceState(null, '', `#${path}`);
-    router.route = parse(location.hash);
   } else {
     location.hash = path;
-    router.route = parse(`#${path}`);
   }
+  router.route = parse(`#${path}`);
 }

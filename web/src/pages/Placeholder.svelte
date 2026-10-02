@@ -1,19 +1,13 @@
 <script lang="ts">
   import TabBar from '../components/TabBar.svelte';
-
-  let { tab }: { tab: 'characters' | 'settings' } = $props();
-  const text = {
-    characters: { title: '角色', body: '角色库会在下一步加入：导入角色卡、一句话生成、手写，以及"我的身份"。' },
-    settings: { title: '设置', body: '访问密码、配色和备份会在之后的版本加入。' },
-  };
 </script>
 
 <main>
   <div class="scroll">
-    <h1>{text[tab].title}</h1>
-    <p>{text[tab].body}</p>
+    <h1>设置</h1>
+    <p>访问密码、配色和备份会在之后的版本加入。</p>
   </div>
-  <TabBar active={tab} />
+  <TabBar active="settings" />
 </main>
 
 <style>

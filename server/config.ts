@@ -22,3 +22,15 @@ export function loadConfig(): Config {
     return defaults;
   }
 }
+
+// The app icon doubles as the picture for exported cards that have no avatar.
+export function defaultAvatar(): Buffer {
+  for (const dir of ['dist/', 'web/public/']) {
+    try {
+      return readFileSync(rootDir + dir + 'icon-512.png');
+    } catch {
+      // try the next location
+    }
+  }
+  throw new Error('找不到默认头像');
+}

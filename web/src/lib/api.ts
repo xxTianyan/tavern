@@ -1,4 +1,8 @@
 import type {
+  Character,
+  CharacterCandidate,
+  CharacterInput,
+  CharacterKind,
   GenEvent,
   ModelStatus,
   NewStoryInput,
@@ -31,6 +35,17 @@ export const deleteStory = (id: number) => json(`/api/stories/${id}`, send('DELE
 export const copyStory = (id: number) => json<{ id: number }>(`/api/stories/${id}/copy`, send('POST'));
 export const clearStory = (id: number) => json(`/api/stories/${id}/clear`, send('POST'));
 export const stopGeneration = () => json('/api/generation/stop', send('POST'));
+
+export const listCharacters = () => json<Character[]>('/api/characters');
+export const getCharacter = (id: number) => json<Character>(`/api/characters/${id}`);
+export const createCharacter = (input: CharacterInput) => json<Character>('/api/characters', send('POST', input));
+export const updateCharacter = (id: number, input: CharacterInput) =>
+  json<Character>(`/api/characters/${id}`, send('PUT', input));
+export const deleteCharacter = (id: number) => json(`/api/characters/${id}`, send('DELETE'));
+export const copyCharacter = (id: number) => json<Character>(`/api/characters/${id}/copy`, send('POST'));
+export const regenerateBrief = (id: number) => json<{ brief: string }>(`/api/characters/${id}/brief`, send('POST'));
+export const brainstorm = (idea: string, kind: CharacterKind, avoid: string[]) =>
+  json<CharacterCandidate>('/api/characters/candidates', send('POST', { idea, kind, avoid }));
 
 export function savePosition(id: number, beatId: number | null, para = 0): void {
   fetch(`/api/stories/${id}/position`, {

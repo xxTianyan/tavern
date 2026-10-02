@@ -5,6 +5,9 @@
   import Library from './pages/Library.svelte';
   import StoryPage from './pages/StoryPage.svelte';
   import NewStory from './pages/NewStory.svelte';
+  import Characters from './pages/Characters.svelte';
+  import CharacterEditor from './pages/CharacterEditor.svelte';
+  import CharacterGenerate from './pages/CharacterGenerate.svelte';
   import Placeholder from './pages/Placeholder.svelte';
 
   // Opening the app with no address goes straight back to the last story.
@@ -22,15 +25,25 @@
     }
     ready = true;
   });
+
+  const r = $derived(router.route);
 </script>
 
 {#if ready}
-  {#if router.route.name === 'story'}
-    {#key router.route.id}<StoryPage id={router.route.id} />{/key}
-  {:else if router.route.name === 'new'}
+  {#if r.name === 'story'}
+    {#key r.id}<StoryPage id={r.id} />{/key}
+  {:else if r.name === 'new'}
     <NewStory />
-  {:else if router.route.name === 'characters' || router.route.name === 'settings'}
-    <Placeholder tab={router.route.name} />
+  {:else if r.name === 'characters'}
+    <Characters kind={r.kind} />
+  {:else if r.name === 'character'}
+    {#key r.id}<CharacterEditor id={r.id} />{/key}
+  {:else if r.name === 'characterNew'}
+    <CharacterEditor kind={r.kind} />
+  {:else if r.name === 'characterGenerate'}
+    <CharacterGenerate kind={r.kind} />
+  {:else if r.name === 'settings'}
+    <Placeholder />
   {:else}
     <Library />
   {/if}

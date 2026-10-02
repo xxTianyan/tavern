@@ -56,4 +56,20 @@ export const migrations: string[] = [
   `
   ALTER TABLE stories ADD COLUMN read_para INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  CREATE TABLE characters (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('character', 'persona')),
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    fields TEXT NOT NULL,
+    brief TEXT NOT NULL DEFAULT '',
+    adult INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'manual',
+    card TEXT,
+    has_avatar INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  `,
 ];
