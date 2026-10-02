@@ -16,7 +16,7 @@ function cardText(c: Character): string {
 }
 
 function snapshot(c: Character): StoryCharacter {
-  return { templateId: c.id, name: c.name, summary: c.summary, card: cardText(c) };
+  return { templateId: c.id, name: c.name, summary: c.summary, card: cardText(c), example: c.example };
 }
 
 function protagonistText(input: NewStoryInput, persona: Character | null): string {

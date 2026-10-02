@@ -10,9 +10,12 @@
     streaming,
     generating,
     rewriteSeq = null,
+    extendId = null,
+    truncatedId = null,
     selectedId = null,
     editingId = null,
     onpress,
+    onextend,
     onversion,
     onsave,
     oncancel,
@@ -23,9 +26,14 @@
     generating: boolean;
     // While a beat is being rewritten, it and everything after it give way to the new text.
     rewriteSeq?: number | null;
+    // The beat being continued: new text appears at its end.
+    extendId?: number | null;
+    // A beat that stopped because it ran out of length.
+    truncatedId?: number | null;
     selectedId?: number | null;
     editingId?: number | null;
     onpress: (beat: Beat) => void;
+    onextend: (beat: Beat) => void;
     onversion: (beat: Beat, step: number) => void;
     onsave: (beat: Beat, text: string) => void;
     oncancel: () => void;
@@ -77,10 +85,18 @@
       >
         {#if beat.author === 'user'}
           <p class="me">{beat.text}</p>
+        {:else if generating && beat.id === extendId}
+          {@const all = paragraphs(beat.text + streaming)}
+          {#each all as p, i}
+            <p class="para">{p}{#if i === all.length - 1}<span class="caret"></span>{/if}</p>
+          {/each}
         {:else}
           {#each paragraphs(beat.text) as p}
             <p class="para">{p}</p>
           {/each}
+        {/if}
+        {#if beat.id === truncatedId && !generating}
+          <button class="more" onclick={() => onextend(beat)}>这段好像没写完 · 接着写</button>
         {/if}
         {#if beat.versions > 1}
           <div class="versions">
@@ -95,7 +111,7 @@
 
   {#each pending as c (c.id)}{@render header(c)}{/each}
 
-  {#if generating}
+  {#if generating && extendId === null}
     {#each live as p, i}
       <p class="para">{p}{#if i === live.length - 1}<span class="caret"></span>{/if}</p>
     {:else}
@@ -168,6 +184,13 @@
     color: var(--accent);
     font-size: 0.88em;
     line-height: 1.85;
+  }
+  .more {
+    display: block;
+    margin: -0.2em 0 0.8em auto;
+    font-family: var(--sans);
+    font-size: 13px;
+    color: var(--accent);
   }
   .versions {
     display: flex;

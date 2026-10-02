@@ -1,6 +1,20 @@
+// Assembles the prompt for one beat, within a token budget.
+//
+// Layout follows SillyTavern's lessons: everything stable (rules, style, setting, characters) sits at the
+// top, where KoboldCpp can reuse it between requests; what changes and matters most right now
+// (前情提要, current state, the author's note) goes in a short note just before the last turn, where a
+// small model pays the most attention to it.
 import { chatml, type Turn } from '../llm/qwen.ts';
-import type { Pov, StoryDetail } from '../../shared/types.ts';
+import { estimateTokens } from '../llm/tokens.ts';
 import { styleInstructions } from '../../shared/styles.ts';
+import { chineseNumber } from '../../shared/numerals.ts';
+import type { Beat, Pov, StoryDetail, StoryState } from '../../shared/types.ts';
+
+// Prompt (without output) stays under this many tokens; the model's context is 32K, but a 9B model
+// writes better with less.
+const PROMPT_BUDGET = 23000;
+// Example dialogue is the first thing to go when space runs short.
+const MIN_HISTORY = 6000;
 
 const POV: Record<Pov, string> = {
   second: '用第二人称叙述主角（"你"），其他角色用名字或第三人称。',
@@ -23,23 +37,103 @@ function rules(pov: Pov): string {
 
 const CONTINUE = '（继续）';
 
-// With beforeSeq, only the beats before that point are used (for rewriting a beat).
-export function buildPrompt(story: StoryDetail, beforeSeq = Infinity): string {
-  const cast = story.characters.map((c) => `【${c.name}】${c.card}`).join('\n');
+// What the narrator calls the protagonist.
+export function selfName(story: StoryDetail): string {
+  if (story.pov === 'second') return '你';
+  if (story.pov === 'first') return '我';
+  return story.protagonist.match(/名字：(.+)/)?.[1].trim() || '主角';
+}
+
+// A beat as plain text, with the reader's input marked.
+export function beatText(story: StoryDetail, beat: Beat): string {
+  return beat.author === 'user' ? `（${selfName(story)}的行动）${beat.text}` : beat.text;
+}
+
+// SillyTavern card macros.
+function macros(text: string, char: string, user: string): string {
+  return text.replace(/\{\{char\}\}/gi, char).replace(/\{\{user\}\}/gi, user);
+}
+
+function stateNote(s: StoryState): string {
+  const lines = [
+    (s.time || s.place) && `时间地点：${[s.time, s.place].filter(Boolean).join('，')}`,
+    s.present.length > 0 && `在场：${s.present.join('、')}`,
+    s.relations.length > 0 && `关系：${s.relations.join('；')}`,
+    s.open.length > 0 && `未解决：${s.open.join('；')}`,
+    s.items.length > 0 && `物品：${s.items.join('；')}`,
+    s.facts.length > 0 && `要记住的事实：${s.facts.join('；')}`,
+    s.hidden.length > 0 && `只有作者知道（不要直接透露）：${s.hidden.join('；')}`,
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+export interface PromptMemory {
+  state: StoryState | null;
+  synopsis: string;
+  synopsisUpto: number;
+}
+
+export interface PromptOptions {
+  // Rewrite: only beats before this point are used.
+  beforeSeq?: number;
+  // Continue this beat: it becomes the start of the answer.
+  extend?: Beat;
+}
+
+export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: PromptOptions = {}): string {
+  const user = selfName(story);
+  const firstChar = story.characters[0]?.name ?? '';
+  const m = (text: string) => macros(text, firstChar, user);
+
   const chapter = story.chapters[story.chapters.length - 1];
-  const sections = [
+  const cast = story.characters.map((c) => `【${c.name}】${macros(c.card, c.name, user)}`).join('\n');
+  const head = [
     rules(story.pov),
     `## 写作风格\n${styleInstructions(story.styleTags, story.style)}`,
-    story.background && `## 故事背景\n${story.background}`,
-    story.protagonist && `## 主角\n${story.protagonist}`,
+    story.background && `## 故事背景\n${m(story.background)}`,
+    story.protagonist && `## 主角\n${m(story.protagonist)}`,
     cast && `## 角色\n${cast}`,
-    chapter && `## 当前章节\n第${chapter.no}章 ${chapter.name}（${chapter.scene}）`,
-  ];
+    chapter && `## 当前章节\n第${chineseNumber(chapter.no)}章 ${chapter.name}${chapter.scene ? `（${chapter.scene}）` : ''}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
-  const turns: Turn[] = [{ role: 'system', content: sections.filter(Boolean).join('\n\n') }];
-  turns.push({ role: 'user', content: `开场：${story.opening || '由你决定'}\n请写出开场段落。` });
+  const examples = story.characters
+    .filter((c) => c.example.trim())
+    .map((c) => `【${c.name}】\n${macros(c.example, c.name, user).replace(/<START>/gi, '').trim()}`)
+    .join('\n\n');
 
-  for (const beat of story.beats.filter((b) => b.seq < beforeSeq)) {
+  const before = opts.extend ? opts.extend.seq + 1 : (opts.beforeSeq ?? Infinity);
+  const usable = story.beats.filter((b) => b.seq < before && b.id !== opts.extend?.id);
+
+  // Fixed parts first, then as much recent text as fits.
+  const noteFor = (omitted: boolean) =>
+    [
+      omitted && memory.synopsis && `## 前情提要\n${memory.synopsis}`,
+      memory.state && `## 当前状态\n${stateNote(memory.state)}`,
+      story.authorNote && `## 作者备注（引导剧情用，不要在正文里提到）\n${m(story.authorNote)}`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  const fixed = estimateTokens(head) + estimateTokens(noteFor(true)) + estimateTokens(opts.extend?.text ?? '') + 200;
+  const withExamples = examples && fixed + estimateTokens(examples) + MIN_HISTORY < PROMPT_BUDGET;
+  let room = PROMPT_BUDGET - fixed - (withExamples ? estimateTokens(examples) : 0);
+
+  const history: Beat[] = [];
+  for (let i = usable.length - 1; i >= 0; i--) {
+    const cost = estimateTokens(usable[i].text) + 10;
+    if (cost > room && history.length > 0) break;
+    room -= cost;
+    history.unshift(usable[i]);
+  }
+  const omitted = history.length < usable.length;
+
+  const system = withExamples ? `${head}\n\n## 角色说话的示例\n${examples}` : head;
+  const turns: Turn[] = [{ role: 'system', content: system }];
+  if (!omitted) turns.push({ role: 'user', content: `开场：${m(story.opening) || '由你决定'}\n请写出开场段落。` });
+  else turns.push({ role: 'user', content: '（故事从前情提要之后继续）' });
+
+  for (const beat of history) {
     const last = turns[turns.length - 1];
     if (beat.author === 'user') {
       turns.push({ role: 'user', content: beat.text });
@@ -50,7 +144,11 @@ export function buildPrompt(story: StoryDetail, beforeSeq = Infinity): string {
   }
   if (turns[turns.length - 1].role === 'assistant') turns.push({ role: 'user', content: CONTINUE });
 
-  return chatml(turns);
+  // The note goes right before the last turn.
+  const note = noteFor(omitted);
+  if (note) turns.splice(turns.length - 1, 0, { role: 'system', content: note });
+
+  return chatml(turns, opts.extend ? opts.extend.text : '');
 }
 
 // Normalizes model output into clean paragraphs.

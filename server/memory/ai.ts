@@ -1,0 +1,119 @@
+// Background model calls that keep a story's memory up to date.
+import type { StoryState } from '../../shared/types.ts';
+import { withGpu } from '../llm/gpu.ts';
+import { CHINESE_TEXT, objectGrammar } from '../llm/grammar.ts';
+import { kobold } from '../llm/model.ts';
+import { chatml, STOP } from '../llm/qwen.ts';
+
+const STATE_GRAMMAR = objectGrammar([
+  ['time', 'str'],
+  ['place', 'str'],
+  ['present', 'list'],
+  ['relations', 'list'],
+  ['open', 'list'],
+  ['items', 'list'],
+  ['facts', 'list'],
+  ['hidden', 'list'],
+  ['chapterEnd', 'bool'],
+  ['nextChapter', 'str'],
+]);
+
+const LIMITS: Partial<Record<keyof StoryState, number>> = {
+  present: 6,
+  relations: 6,
+  open: 6,
+  items: 8,
+  facts: 12,
+  hidden: 4,
+};
+
+export interface Extraction {
+  state: StoryState;
+  chapterEnd: boolean;
+  nextChapter: string;
+}
+
+const run = (prompt: string, maxLength: number, grammar: string, temperature = 0.3) =>
+  withGpu(() => kobold.generate(prompt, { maxLength, temperature, grammar, stop: STOP, background: true }), 'low');
+
+export async function extractState(input: {
+  self: string;
+  cast: string[];
+  chapterBeats: number;
+  previous: StoryState | null;
+  text: string;
+}): Promise<Extraction> {
+  const prompt = chatml([
+    {
+      role: 'system',
+      content: `你负责维护一部互动小说的剧情状态。根据【上一份状态】和【新的正文】，输出更新后的完整状态。
+要求：
+- time：故事里此刻的时间；place：此刻的地点。都要简短。
+- present：此刻在场的人物，不含主角，最多 6 个。
+- relations：主角和主要人物的关系现状，每条写成"名字：关系"，最多 6 条。
+- open：还没解决的悬念、约定和目标，最多 6 条；已经解决的删掉。
+- items：重要物品和它们在谁手里，最多 8 条。
+- facts：需要长期记住的重要事实（身份揭露、承诺、伤势、秘密、重大选择），最多 12 条；保留旧的重要事实，合并重复的。
+- hidden：读者还不知道、但写作时要记住的隐情，可以为空，最多 4 条。
+- chapterEnd：只有当一个完整的情节段落在这段正文里落幕时（一个事件从开始到结束、一场冲突尘埃落定）才是 true；单纯换场景、时间推移、一轮对话结束都不算。
+- nextChapter：chapterEnd 为 true 时，给下一章起一个 2 到 6 个字的名字；否则是空字符串。
+- 每条 20 字以内，用简体中文，只写正文里确实发生或确实成立的事。只输出 JSON。`,
+    },
+    {
+      role: 'user',
+      content: `主角：${input.self}
+其他角色：${input.cast.join('、') || '无'}
+本章已写 ${input.chapterBeats} 段
+
+【上一份状态】
+${input.previous ? JSON.stringify(input.previous, null, 1) : '（还没有，这是开头）'}
+
+【新的正文】
+${input.text}`,
+    },
+  ]);
+  const raw = JSON.parse(await run(prompt, 900, STATE_GRAMMAR)) as StoryState & { chapterEnd: boolean; nextChapter: string };
+  const state: StoryState = {
+    time: raw.time.trim(),
+    place: raw.place.trim(),
+    present: [],
+    relations: [],
+    open: [],
+    items: [],
+    facts: [],
+    hidden: [],
+  };
+  for (const key of Object.keys(LIMITS) as (keyof typeof LIMITS)[]) {
+    const list = (raw[key] as string[]).map((s) => s.trim()).filter(Boolean);
+    (state[key] as string[]) = [...new Set(list)].slice(0, LIMITS[key]);
+  }
+  return { state, chapterEnd: raw.chapterEnd, nextChapter: raw.nextChapter.trim() };
+}
+
+// Folds a stretch of text into the rolling 前情提要, the way SillyTavern's summary extension does.
+export async function extendSynopsis(previous: string, text: string): Promise<string> {
+  const prompt = chatml([
+    {
+      role: 'system',
+      content: `你负责为一部互动小说维护"前情提要"。在已有前情提要的基础上，把新的正文补充进去，写成一份新的完整提要。
+要求：
+- 400 字以内，按时间顺序，写清发生了什么、人物关系怎样变化、留下了哪些悬念。
+- 越早的事写得越概括，越近的事写得越具体。
+- 只写正文里发生过的事，不要评论，不要预测。
+- 用简体中文，只输出提要正文。`,
+    },
+    { role: 'user', content: `【已有前情提要】\n${previous || '（还没有）'}\n\n【新的正文】\n${text}` },
+  ]);
+  return (await run(prompt, 700, CHINESE_TEXT)).trim();
+}
+
+export async function summarizeChapter(name: string, text: string): Promise<string> {
+  const prompt = chatml([
+    {
+      role: 'system',
+      content: `你为互动小说的一章写回顾。200 字以内，写清这一章里发生了什么、结果如何、留下了什么。只写正文里发生过的事。用简体中文，只输出回顾正文。`,
+    },
+    { role: 'user', content: `章节：${name}\n\n${text}` },
+  ]);
+  return (await run(prompt, 400, CHINESE_TEXT)).trim();
+}

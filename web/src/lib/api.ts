@@ -1,5 +1,8 @@
 import type {
   Beat,
+  Chapter,
+  StoryMemory,
+  StoryState,
   Character,
   CharacterCandidate,
   CharacterFields,
@@ -93,6 +96,18 @@ export const writeBeat = (id: number, input: string, onEvent: (e: GenEvent) => v
 // Rewrites a beat; what followed it is dropped once the new text is saved.
 export const regenerateBeat = (id: number, beatId: number, onEvent: (e: GenEvent) => void) =>
   streamEvents(`/api/stories/${id}/beats/${beatId}/regenerate`, {}, onEvent);
+
+// Writes more of the last beat; the result is saved as a new version of it.
+export const continueBeat = (id: number, beatId: number, onEvent: (e: GenEvent) => void) =>
+  streamEvents(`/api/stories/${id}/beats/${beatId}/continue`, {}, onEvent);
+
+export const getMemory = (id: number) => json<{ memory: StoryMemory; chapters: Chapter[] }>(`/api/stories/${id}/memory`);
+export const retryMemory = (id: number) => json(`/api/stories/${id}/memory/retry`, send('POST'));
+export const saveState = (id: number, state: StoryState) => json(`/api/stories/${id}/state`, send('PUT', { state }));
+export const saveSynopsis = (id: number, text: string) => json(`/api/stories/${id}/synopsis`, send('PUT', { text }));
+export const updateSummary = (id: number, sid: number, text: string) =>
+  json(`/api/stories/${id}/summaries/${sid}`, send('PUT', { text }));
+export const deleteSummary = (id: number, sid: number) => json(`/api/stories/${id}/summaries/${sid}`, send('DELETE'));
 
 export const editBeat = (id: number, beatId: number, text: string) =>
   json<Beat>(`/api/stories/${id}/beats/${beatId}`, send('PUT', { text }));

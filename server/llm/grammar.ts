@@ -12,7 +12,7 @@ const CHINESE_STRING = `"\\"" ([^"\\\\\\nA-Za-z] | "\\\\" ["\\\\/nt] | ${PLACEHO
 // Free text with no Latin letters.
 export const CHINESE_TEXT = `root ::= ([^A-Za-z] | ${PLACEHOLDERS})+`;
 
-export type FieldRule = 'str' | 'age' | 'gender';
+export type FieldRule = 'str' | 'age' | 'gender' | 'list' | 'bool';
 
 const RULES: Record<FieldRule, string> = {
   str: `str ::= ${CHINESE_STRING}`,
@@ -20,6 +20,9 @@ const RULES: Record<FieldRule, string> = {
   age: 'age ::= [2-9] [0-9]',
   // Free-form, written in Chinese characters: 女、男、不详……
   gender: 'gender ::= "\\"" [一-鿿]{1,6} "\\""',
+  // An array of Chinese strings.
+  list: 'list ::= "[" ws ( str ( ws "," ws str )* )? ws "]"',
+  bool: 'bool ::= "true" | "false"',
 };
 
 // A JSON object with exactly these keys, in this order.

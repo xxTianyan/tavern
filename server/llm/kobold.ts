@@ -9,6 +9,8 @@ export interface GenParams {
   stop?: string[];
   // GBNF grammar that constrains the output, e.g. to valid JSON.
   grammar?: string;
+  // Background work uses its own key so stopping the story never cancels it.
+  background?: boolean;
 }
 
 export interface StreamChunk {
@@ -17,6 +19,7 @@ export interface StreamChunk {
 }
 
 const GENKEY = 'tavern';
+const BACKGROUND_KEY = 'tavern-bg';
 
 export class Kobold {
   baseUrl: string;
@@ -47,7 +50,7 @@ export class Kobold {
       rep_pen: params.repPen ?? 1.05,
       stop_sequence: params.stop ?? [],
       grammar: params.grammar,
-      genkey: GENKEY,
+      genkey: params.background ? BACKGROUND_KEY : GENKEY,
     });
   }
 

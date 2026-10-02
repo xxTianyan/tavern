@@ -25,6 +25,8 @@ export interface StoryCharacter {
   name: string;
   summary: string;
   card: string;
+  // Example dialogue from the card, used to catch the character's voice.
+  example: string;
 }
 
 // One book on the library shelf.
@@ -50,6 +52,7 @@ export interface StoryDetail {
   protagonistId: number | null;
   protagonist: string;
   opening: string;
+  authorNote: string;
   tags: string[];
   characters: StoryCharacter[];
   chapters: Chapter[];
@@ -79,6 +82,7 @@ export interface StoryPatch {
   styleTags?: string[];
   style?: string;
   pov?: Pov;
+  authorNote?: string;
 }
 
 export interface ModelStatus {
@@ -92,7 +96,7 @@ export interface ModelStatus {
 export type GenEvent =
   | { type: 'user'; beat: Beat }
   | { type: 'token'; text: string }
-  | { type: 'done'; beat: Beat | null; stopped: boolean; removedAfter?: number }
+  | { type: 'done'; beat: Beat | null; stopped: boolean; removedAfter?: number; truncated?: boolean }
   | { type: 'error'; message: string };
 
 // ---------- characters ----------
@@ -144,4 +148,40 @@ export interface CharacterCandidate {
   personality: string;
   speech: string;
   background: string;
+}
+
+// ---------- memory ----------
+
+// What the story knows at a point in time. Kept per beat, so it rolls back with the text.
+export interface StoryState {
+  time: string;
+  place: string;
+  present: string[];
+  relations: string[];
+  open: string[];
+  items: string[];
+  facts: string[];
+  hidden: string[];
+}
+
+// A condensed stretch of earlier text.
+export interface Summary {
+  id: number;
+  fromSeq: number;
+  toSeq: number;
+  text: string;
+  // The chapter it covers, for chapter summaries.
+  chapter?: string;
+}
+
+export interface StoryMemory {
+  state: StoryState | null;
+  // True while the latest text has not been folded into the state yet.
+  pending: boolean;
+  failed: string | null;
+  // The rolling 前情提要 and how far it reaches.
+  synopsis: string;
+  synopsisUpto: number;
+  // Summaries of finished chapters.
+  summaries: Summary[];
 }

@@ -1,5 +1,6 @@
 import { db, transaction } from '../db/index.ts';
 import { chineseNumber } from '../../shared/numerals.ts';
+import { copyMemory, invalidateFrom } from '../memory/repo.ts';
 import type {
   Author,
   Beat,
@@ -21,6 +22,7 @@ interface StoryRow {
   protagonist_id: number | null;
   protagonist: string;
   opening: string;
+  author_note: string;
   cover: string;
   tags: string;
   favorite: number;
@@ -96,8 +98,8 @@ export function getStory(id: number): StoryDetail | null {
   const r = storyRow(id);
   if (!r) return null;
   const characters = db
-    .prepare('SELECT template_id, name, summary, card FROM story_characters WHERE story_id = ? ORDER BY sort')
-    .all(id) as unknown as { template_id: number | null; name: string; summary: string; card: string }[];
+    .prepare('SELECT template_id, name, summary, card, example FROM story_characters WHERE story_id = ? ORDER BY sort')
+    .all(id) as unknown as { template_id: number | null; name: string; summary: string; card: string; example: string }[];
   const chapters = (
     db.prepare('SELECT id, no, name, scene, first_seq FROM chapters WHERE story_id = ? ORDER BY no').all(id) as unknown as {
       id: number;
@@ -124,8 +126,15 @@ export function getStory(id: number): StoryDetail | null {
     protagonistId: r.protagonist_id,
     protagonist: r.protagonist,
     opening: r.opening,
+    authorNote: r.author_note,
     tags: JSON.parse(r.tags),
-    characters: characters.map((c) => ({ templateId: c.template_id, name: c.name, summary: c.summary, card: c.card })),
+    characters: characters.map((c) => ({
+      templateId: c.template_id,
+      name: c.name,
+      summary: c.summary,
+      card: c.card,
+      example: c.example,
+    })),
     chapters,
     beats: beats.map(toBeat),
     readBeatId: r.read_beat_id,
@@ -157,9 +166,9 @@ export function createStory(seed: StorySeed): number {
       );
     const id = Number(lastInsertRowid);
     const addChar = db.prepare(
-      'INSERT INTO story_characters (story_id, template_id, name, summary, card, sort) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO story_characters (story_id, template_id, name, summary, card, example, sort) VALUES (?, ?, ?, ?, ?, ?, ?)',
     );
-    seed.characters.forEach((c, i) => addChar.run(id, c.templateId, c.name, c.summary, c.card, i));
+    seed.characters.forEach((c, i) => addChar.run(id, c.templateId, c.name, c.summary, c.card, c.example, i));
     db.prepare('INSERT INTO chapters (story_id, no, name, scene, first_seq) VALUES (?, 1, ?, ?, 1)').run(
       id,
       seed.chapter.name,
@@ -173,7 +182,8 @@ export function updateStory(id: number, patch: StoryPatch): boolean {
   const r = storyRow(id);
   if (!r) return false;
   db.prepare(
-    'UPDATE stories SET title = ?, favorite = ?, archived = ?, tags = ?, style_tags = ?, style = ?, pov = ? WHERE id = ?',
+    `UPDATE stories SET title = ?, favorite = ?, archived = ?, tags = ?, style_tags = ?, style = ?, pov = ?,
+       author_note = ? WHERE id = ?`,
   ).run(
     patch.title?.trim() || r.title,
     patch.favorite === undefined ? r.favorite : Number(patch.favorite),
@@ -182,6 +192,7 @@ export function updateStory(id: number, patch: StoryPatch): boolean {
     patch.styleTags === undefined ? r.style_tags : JSON.stringify(patch.styleTags),
     patch.style === undefined ? r.style : patch.style.trim(),
     patch.pov ?? r.pov,
+    patch.authorNote === undefined ? r.author_note : patch.authorNote.trim(),
     id,
   );
   return true;
@@ -203,16 +214,17 @@ export function copyStory(id: number, opts: { title?: string; uptoSeq?: number; 
     const t = now();
     const { lastInsertRowid } = db
       .prepare(
-        `INSERT INTO stories (title, background, style, style_tags, pov, protagonist_id, protagonist, opening, cover, tags,
-           source_story_id, source_beat_id, created_at, active_at)
-         SELECT ?, background, style, style_tags, pov, protagonist_id, protagonist, opening, ?, tags, id, ?, ?, ?
+        `INSERT INTO stories (title, background, style, style_tags, pov, protagonist_id, protagonist, opening, author_note,
+           cover, tags, source_story_id, source_beat_id, created_at, active_at)
+         SELECT ?, background, style, style_tags, pov, protagonist_id, protagonist, opening, author_note,
+           ?, tags, id, ?, ?, ?
          FROM stories WHERE id = ?`,
       )
       .run(opts.title ?? `${src.title}（副本）`, pickCover(), opts.sourceBeatId ?? null, t, t, id);
     const newId = Number(lastInsertRowid);
     db.prepare(
-      `INSERT INTO story_characters (story_id, template_id, name, summary, card, sort)
-       SELECT ?, template_id, name, summary, card, sort FROM story_characters WHERE story_id = ?`,
+      `INSERT INTO story_characters (story_id, template_id, name, summary, card, example, sort)
+       SELECT ?, template_id, name, summary, card, example, sort FROM story_characters WHERE story_id = ?`,
     ).run(newId, id);
     db.prepare(
       `INSERT INTO chapters (story_id, no, name, scene, first_seq)
@@ -222,6 +234,7 @@ export function copyStory(id: number, opts: { title?: string; uptoSeq?: number; 
       `INSERT INTO beats (story_id, seq, author, text, created_at)
        SELECT ?, seq, author, text, created_at FROM beats WHERE story_id = ? AND seq <= ?`,
     ).run(newId, id, upto);
+    copyMemory(id, newId, upto);
     return newId;
   });
 }
@@ -229,6 +242,7 @@ export function copyStory(id: number, opts: { title?: string; uptoSeq?: number; 
 export function clearBeats(id: number): void {
   transaction(() => {
     db.prepare('DELETE FROM beats WHERE story_id = ?').run(id);
+    db.prepare('DELETE FROM summaries WHERE story_id = ?').run(id);
     db.prepare('DELETE FROM chapters WHERE story_id = ? AND no > 1').run(id);
     db.prepare('UPDATE stories SET read_beat_id = NULL, read_para = 0 WHERE id = ?').run(id);
   });
@@ -268,6 +282,7 @@ export function addVersion(storyId: number, beatId: number, text: string): Beat 
       if (n === 0) insert.run(beatId, beat.text, now());
     }
     insert.run(beatId, text, now());
+    invalidateFrom(storyId, beat.seq);
     const { n } = db.prepare('SELECT COUNT(*) AS n FROM beat_versions WHERE beat_id = ?').get(beatId) as { n: number };
     db.prepare('UPDATE beats SET text = ?, version = ? WHERE id = ?').run(text, n - 1, beatId);
     db.prepare('UPDATE stories SET active_at = ? WHERE id = ?').run(now(), storyId);
@@ -279,8 +294,10 @@ export function showVersion(storyId: number, beatId: number, version: number): B
   const row = db
     .prepare('SELECT text FROM beat_versions WHERE beat_id = ? ORDER BY id LIMIT 1 OFFSET ?')
     .get(beatId, version) as { text: string } | undefined;
-  if (!row || !getBeat(storyId, beatId)) return null;
+  const beat = getBeat(storyId, beatId);
+  if (!row || !beat) return null;
   db.prepare('UPDATE beats SET text = ?, version = ? WHERE id = ?').run(row.text, version, beatId);
+  invalidateFrom(storyId, beat.seq);
   return getBeat(storyId, beatId);
 }
 
@@ -289,6 +306,7 @@ export function deleteAfter(storyId: number, seq: number): number {
   return transaction(() => {
     const { changes } = db.prepare('DELETE FROM beats WHERE story_id = ? AND seq > ?').run(storyId, seq);
     db.prepare('DELETE FROM chapters WHERE story_id = ? AND first_seq > ? AND no > 1').run(storyId, seq);
+    invalidateFrom(storyId, seq + 1);
     db.prepare(
       `UPDATE stories SET read_beat_id = NULL, read_para = 0
        WHERE id = ? AND read_beat_id IS NOT NULL AND read_beat_id NOT IN (SELECT id FROM beats WHERE story_id = ?)`,
@@ -350,9 +368,27 @@ export function seedDemo(): void {
         name: '沈既白',
         summary: '雾港码头的情报商',
         card: '三十二岁，男，雾港码头的情报商。话少，冷淡，说话常带半分嘲讽；记仇，也记恩。习惯在栏杆上按灭香烟。知道一些关于你哥哥的事，但不会轻易开口。',
+        example: '',
       },
     ],
     chapter: { name: '雨夜码头', scene: '深夜 · 旧港区 · 你、沈既白' },
   });
   setSetting('seeded', '1');
+}
+
+export function addChapter(storyId: number, name: string, scene: string, firstSeq: number): void {
+  const { no } = db.prepare('SELECT COALESCE(MAX(no), 0) + 1 AS no FROM chapters WHERE story_id = ?').get(storyId) as {
+    no: number;
+  };
+  db.prepare('INSERT INTO chapters (story_id, no, name, scene, first_seq) VALUES (?, ?, ?, ?, ?)').run(
+    storyId,
+    no,
+    name,
+    scene,
+    firstSeq,
+  );
+}
+
+export function setChapterScene(chapterId: number, scene: string): void {
+  db.prepare('UPDATE chapters SET scene = ? WHERE id = ?').run(scene, chapterId);
 }

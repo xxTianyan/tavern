@@ -88,4 +88,29 @@ export const migrations: string[] = [
   CREATE INDEX beat_versions_beat ON beat_versions(beat_id);
   ALTER TABLE beats ADD COLUMN version INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  -- The story state right after a beat. The current state is the one on the latest beat that has one.
+  CREATE TABLE beat_states (
+    beat_id INTEGER PRIMARY KEY REFERENCES beats(id) ON DELETE CASCADE,
+    state TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE summaries (
+    id INTEGER PRIMARY KEY,
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    from_seq INTEGER NOT NULL,
+    to_seq INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX summaries_story ON summaries(story_id, from_seq);
+  ALTER TABLE stories ADD COLUMN synopsis TEXT NOT NULL DEFAULT '';
+  `,
+  `
+  -- 'synopsis' rows are successive versions of the rolling 前情提要 (covering seq 1..to_seq);
+  -- 'chapter' rows summarize one finished chapter.
+  ALTER TABLE summaries ADD COLUMN kind TEXT NOT NULL DEFAULT 'chapter';
+  ALTER TABLE stories ADD COLUMN author_note TEXT NOT NULL DEFAULT '';
+  ALTER TABLE story_characters ADD COLUMN example TEXT NOT NULL DEFAULT '';
+  `,
 ];

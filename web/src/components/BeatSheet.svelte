@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type BeatAction = 'regenerate' | 'edit' | 'delete' | 'branch';
+  export type BeatAction = 'regenerate' | 'edit' | 'delete' | 'branch' | 'extend';
   export type BeatMode = 'current' | 'new';
 </script>
 
@@ -9,7 +9,7 @@
 
   let { beat, later, onclose, onchoose }: {
     beat: Beat;
-    // How many beats come after this one.
+    // How many beats come after this one; 0 means it is the last.
     later: number;
     onclose: () => void;
     onchoose: (action: BeatAction, mode: BeatMode) => void;
@@ -17,7 +17,7 @@
 
   let action = $state<BeatAction | null>(null);
 
-  const titles: Record<Exclude<BeatAction, 'branch'>, string> = {
+  const titles: Record<Exclude<BeatAction, 'branch' | 'extend'>, string> = {
     regenerate: '重新生成这一段',
     edit: '编辑这一段',
     delete: '删除这一段之后的内容',
@@ -39,12 +39,16 @@
 
   function pick(a: BeatAction) {
     if (a === 'branch') onchoose('branch', 'new');
+    else if (a === 'extend') onchoose('extend', 'current');
     else action = a;
   }
 </script>
 
 <Sheet {onclose} label="段落操作">
   {#if !action}
+    {#if beat.author === 'ai' && later === 0}
+      <button class="row" onclick={() => pick('extend')}><span>接着写</span><em>在这一段后面续写</em></button>
+    {/if}
     {#if beat.author === 'ai'}
       <button class="row" onclick={() => pick('regenerate')}><span>重新生成</span><em>换一种写法</em></button>
     {/if}
@@ -55,7 +59,7 @@
     {/if}
   {:else}
     <div class="head">
-      <h2>{titles[action]}</h2>
+      <h2>{titles[action as keyof typeof titles]}</h2>
       <p>{later > 0 ? `后面还有 ${later} 段内容。要怎么处理？` : '要怎么处理？'}</p>
     </div>
     <div class="options">

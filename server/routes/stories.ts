@@ -5,8 +5,10 @@ import { STOP } from '../llm/qwen.ts';
 import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
 import { buildPrompt, tidy } from '../story/prompt.ts';
+import * as memory from '../memory/repo.ts';
+import { memoryStatus, scheduleMemory } from '../memory/worker.ts';
 import { createFromInput } from '../story/create.ts';
-import type { Beat, GenEvent, NewStoryInput, Pov, StoryPatch } from '../../shared/types.ts';
+import type { Beat, GenEvent, NewStoryInput, Pov, StoryPatch, StoryState } from '../../shared/types.ts';
 
 // The story currently being written, so it can be stopped.
 let running: { stopped: boolean } | null = null;
@@ -91,11 +93,12 @@ export async function storyRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // Streams one beat: the next one (optionally after the reader's input), or a rewrite of `rewrite`.
+  // Streams one beat: the next one (optionally after the reader's input), a rewrite of `rewrite`,
+  // or more of `extend`.
   async function stream(
     reply: FastifyReply,
     storyId: number,
-    opts: { input?: string; rewrite?: Beat },
+    opts: { input?: string; rewrite?: Beat; extend?: Beat },
   ) {
     const job = { stopped: false };
     running = job;
@@ -114,39 +117,53 @@ export async function storyRoutes(app: FastifyInstance) {
       }
     });
 
-    // Saves what was written. A rewrite replaces the beat (as a new version) and drops what followed it.
-    const save = (text: string, stopped: boolean) => {
+    // Saves what was written. A rewrite replaces the beat (as a new version) and drops what followed it;
+    // a continuation is saved as a new version of the beat with the new text appended.
+    const save = (text: string, stopped: boolean, truncated: boolean) => {
       const clean = tidy(text);
       if (!clean) return send({ type: 'done', beat: null, stopped });
+      if (opts.extend) {
+        const beat = repo.addVersion(storyId, opts.extend.id, tidy(opts.extend.text + text));
+        return send({ type: 'done', beat, stopped, truncated });
+      }
       const target = opts.rewrite;
-      if (!target) return send({ type: 'done', beat: repo.addBeat(storyId, 'ai', clean), stopped });
+      if (!target) return send({ type: 'done', beat: repo.addBeat(storyId, 'ai', clean), stopped, truncated });
       repo.deleteAfter(storyId, target.seq);
-      send({ type: 'done', beat: repo.addVersion(storyId, target.id, clean), stopped, removedAfter: target.seq });
+      send({ type: 'done', beat: repo.addVersion(storyId, target.id, clean), stopped, truncated, removedAfter: target.seq });
     };
 
     let text = '';
+    let truncated = false;
     try {
       const input = opts.input?.trim();
       if (input) send({ type: 'user', beat: repo.addBeat(storyId, 'user', input) });
 
       await withGpu(async () => {
         if (job.stopped) return;
-        const prompt = buildPrompt(repo.getStory(storyId)!, opts.rewrite?.seq);
+        const before = opts.rewrite?.seq ?? (opts.extend ? opts.extend.seq + 1 : undefined);
+        const synopsis = memory.latestSynopsis(storyId, before);
+        const prompt = buildPrompt(
+          repo.getStory(storyId)!,
+          { state: memory.latestState(storyId, before)?.state ?? null, synopsis: synopsis.text, synopsisUpto: synopsis.upto },
+          { beforeSeq: opts.rewrite?.seq, extend: opts.extend },
+        );
         for await (const chunk of kobold.stream(prompt, { maxLength: 500, stop: STOP })) {
           if (chunk.text) {
             text += chunk.text;
             send({ type: 'token', text: chunk.text });
           }
+          if (chunk.finishReason === 'length') truncated = true;
         }
       });
-      save(text, job.stopped);
+      save(text, job.stopped, truncated && !job.stopped);
     } catch (err) {
       // Keep whatever was written before the failure.
-      if (tidy(text)) save(text, true);
+      if (tidy(text)) save(text, true, false);
       send({ type: 'error', message: friendlyError(err) });
     } finally {
       running = null;
       reply.raw.end();
+      scheduleMemory(storyId);
     }
   }
 
@@ -169,18 +186,34 @@ export async function storyRoutes(app: FastifyInstance) {
     await stream(reply, storyId, { rewrite: beat });
   });
 
+  app.post<BeatParams>('/api/stories/:id/beats/:beatId/continue', async (req, reply) => {
+    const storyId = Number(req.params.id);
+    const story = repo.getStory(storyId);
+    const beat = repo.getBeat(storyId, Number(req.params.beatId));
+    if (!story || !beat) return reply.code(404).send({ error: '找不到这一段' });
+    if (beat.author !== 'ai' || story.beats[story.beats.length - 1].id !== beat.id) {
+      return reply.code(400).send({ error: '只能接着写最后一段' });
+    }
+    if (running) return busy(reply);
+    await stream(reply, storyId, { extend: beat });
+  });
+
   app.put<BeatParams & { Body: { text?: string } }>('/api/stories/:id/beats/:beatId', (req, reply) => {
     const text = req.body?.text?.trim();
     if (!text) return reply.code(400).send({ error: '内容不能为空' });
     if (running) return busy(reply);
     const beat = repo.addVersion(Number(req.params.id), Number(req.params.beatId), tidy(text));
-    return beat ?? reply.code(404).send({ error: '找不到这一段' });
+    if (!beat) return reply.code(404).send({ error: '找不到这一段' });
+    scheduleMemory(Number(req.params.id));
+    return beat;
   });
 
   app.put<BeatParams & { Body: { version?: number } }>('/api/stories/:id/beats/:beatId/version', (req, reply) => {
     if (running) return busy(reply);
     const beat = repo.showVersion(Number(req.params.id), Number(req.params.beatId), Number(req.body?.version));
-    return beat ?? reply.code(404).send({ error: '找不到这个版本' });
+    if (!beat) return reply.code(404).send({ error: '找不到这个版本' });
+    scheduleMemory(Number(req.params.id));
+    return beat;
   });
 
   app.delete<BeatParams>('/api/stories/:id/beats/:beatId/after', (req, reply) => {
@@ -188,12 +221,69 @@ export async function storyRoutes(app: FastifyInstance) {
     const beat = repo.getBeat(storyId, Number(req.params.beatId));
     if (!beat) return reply.code(404).send({ error: '找不到这一段' });
     if (running) return busy(reply);
-    return { removed: repo.deleteAfter(storyId, beat.seq) };
+    const removed = repo.deleteAfter(storyId, beat.seq);
+    scheduleMemory(storyId);
+    return { removed };
   });
 
   app.post<IdParams & { Body: { beatId?: number } }>('/api/stories/:id/branch', (req, reply) => {
     if (running) return busy(reply);
     const result = repo.branchAt(Number(req.params.id), Number(req.body?.beatId));
-    return result ?? reply.code(404).send({ error: '找不到这一段' });
+    if (!result) return reply.code(404).send({ error: '找不到这一段' });
+    scheduleMemory(result.id);
+    return result;
+  });
+
+  // ---------- memory ----------
+
+  app.get<IdParams>('/api/stories/:id/memory', (req, reply) => {
+    const storyId = Number(req.params.id);
+    const story = repo.getStory(storyId);
+    if (!story) return notFound(reply);
+    const { pending, failed } = memoryStatus(storyId);
+    return { memory: memory.memoryOf(storyId, pending, failed), chapters: story.chapters };
+  });
+
+  app.post<IdParams>('/api/stories/:id/memory/retry', (req) => {
+    scheduleMemory(Number(req.params.id));
+    return { ok: true };
+  });
+
+  app.put<IdParams & { Body: { state?: StoryState } }>('/api/stories/:id/state', (req, reply) => {
+    const storyId = Number(req.params.id);
+    const latest = memory.latestState(storyId);
+    const story = repo.getStory(storyId);
+    if (!story || !req.body?.state) return notFound(reply);
+    // Edits land on the beat that holds the current state, or the last story beat if none yet.
+    const beatId = latest?.beatId ?? [...story.beats].reverse().find((b) => b.author === 'ai')?.id;
+    if (!beatId) return reply.code(400).send({ error: '还没有正文，先写一段吧' });
+    const s = req.body.state;
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(String).map((x) => x.trim()).filter(Boolean) : []);
+    memory.saveState(beatId, {
+      time: String(s.time ?? '').trim(),
+      place: String(s.place ?? '').trim(),
+      present: list(s.present),
+      relations: list(s.relations),
+      open: list(s.open),
+      items: list(s.items),
+      facts: list(s.facts),
+      hidden: list(s.hidden),
+    });
+    return { ok: true };
+  });
+
+  app.put<IdParams & { Body: { text?: string } }>('/api/stories/:id/synopsis', (req) => {
+    memory.setSynopsisText(Number(req.params.id), String(req.body?.text ?? '').trim());
+    return { ok: true };
+  });
+
+  app.put<IdParams & { Params: { sid: string }; Body: { text?: string } }>('/api/stories/:id/summaries/:sid', (req, reply) => {
+    const ok = memory.updateSummary(Number(req.params.id), Number(req.params.sid), String(req.body?.text ?? '').trim());
+    return ok ? { ok } : reply.code(404).send({ error: '找不到这条回顾' });
+  });
+
+  app.delete<IdParams & { Params: { sid: string } }>('/api/stories/:id/summaries/:sid', (req, reply) => {
+    const ok = memory.deleteSummary(Number(req.params.id), Number(req.params.sid));
+    return ok ? { ok } : reply.code(404).send({ error: '找不到这条回顾' });
   });
 }

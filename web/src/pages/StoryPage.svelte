@@ -21,6 +21,8 @@
   let selected = $state<Beat | null>(null);
   let editingId = $state<number | null>(null);
   let rewriteSeq = $state<number | null>(null);
+  let extendId = $state<number | null>(null);
+  let truncatedId = $state<number | null>(null);
   let status = $state<ModelStatus | null>(null);
   let scroller: HTMLElement;
 
@@ -111,6 +113,7 @@
     if (!story || generating) return;
     generating = true;
     streaming = '';
+    truncatedId = null;
     error = '';
     retry = null;
     input = '';
@@ -120,13 +123,16 @@
         if (!story) return;
         if (e.type === 'user') story.beats.push(e.beat);
         else if (e.type === 'token') streaming += e.text;
-        else if (e.type === 'done' && e.beat) story.beats.push(e.beat);
-        else if (e.type === 'error') {
+        else if (e.type === 'done' && e.beat) {
+          story.beats.push(e.beat);
+          truncatedId = e.truncated ? e.beat.id : null;
+        } else if (e.type === 'error') {
           error = e.message;
           retry = () => write('');
         }
         follow();
       });
+      watchMemory();
     } catch (err) {
       error = (err as Error).message;
       // The text never reached the server, so give it back.
@@ -155,6 +161,7 @@
     generating = true;
     rewriteSeq = beat.seq;
     streaming = '';
+    truncatedId = null;
     error = '';
     retry = null;
     try {
@@ -163,11 +170,13 @@
         else if (e.type === 'done' && e.beat) {
           cutAfter(e.removedAfter ?? beat.seq);
           replaceBeat(e.beat);
+          truncatedId = e.truncated ? e.beat.id : null;
         } else if (e.type === 'error') {
           error = e.message;
           retry = () => regenerate(beat);
         }
       });
+      watchMemory();
     } catch (err) {
       error = (err as Error).message;
       retry = () => regenerate(beat);
@@ -177,6 +186,56 @@
       streaming = '';
     }
   }
+
+  // Writes more at the end of the last beat.
+  async function extend(beat: Beat) {
+    if (!story || generating) return;
+    generating = true;
+    extendId = beat.id;
+    truncatedId = null;
+    streaming = '';
+    error = '';
+    retry = null;
+    await follow();
+    try {
+      await api.continueBeat(id, beat.id, (e) => {
+        if (e.type === 'token') streaming += e.text;
+        else if (e.type === 'done' && e.beat) {
+          replaceBeat(e.beat);
+          truncatedId = e.truncated ? e.beat.id : null;
+        } else if (e.type === 'error') {
+          error = e.message;
+          retry = () => extend(beat);
+        }
+        follow();
+      });
+      watchMemory();
+    } catch (err) {
+      error = (err as Error).message;
+      retry = () => extend(beat);
+    } finally {
+      generating = false;
+      extendId = null;
+      streaming = '';
+    }
+  }
+
+  // After a beat, the server tidies up memory in the background and may start a new chapter.
+  // Check back a few times so a new chapter title appears without reloading.
+  let memoryTimer: ReturnType<typeof setTimeout> | undefined;
+  function watchMemory(tries = 6) {
+    clearTimeout(memoryTimer);
+    memoryTimer = setTimeout(async () => {
+      try {
+        const { memory, chapters } = await api.getMemory(id);
+        if (story && !generating) story.chapters = chapters;
+        if (memory.pending && tries > 1) watchMemory(tries - 1);
+      } catch {
+        // Not important enough to bother the reader.
+      }
+    }, 4000);
+  }
+  onDestroy(() => clearTimeout(memoryTimer));
 
   async function act(fn: () => Promise<void>) {
     error = '';
@@ -191,12 +250,17 @@
     const beat = selected;
     selected = null;
     if (!beat) return;
+    if (action === 'extend') {
+      extend(beat);
+      return;
+    }
     if (mode === 'current') {
       if (action === 'regenerate') regenerate(beat);
       else if (action === 'edit') editingId = beat.id;
       else if (action === 'delete') act(async () => {
         await api.deleteAfter(id, beat.id);
         cutAfter(beat.seq);
+        watchMemory();
       });
       return;
     }
@@ -211,13 +275,19 @@
 
   function saveEdit(beat: Beat, text: string) {
     act(async () => {
-      if (text.trim() && text.trim() !== beat.text) replaceBeat(await api.editBeat(id, beat.id, text));
+      if (text.trim() && text.trim() !== beat.text) {
+        replaceBeat(await api.editBeat(id, beat.id, text));
+        watchMemory();
+      }
       editingId = null;
     });
   }
 
   function switchVersion(beat: Beat, step: number) {
-    act(async () => replaceBeat(await api.showVersion(id, beat.id, beat.version + step)));
+    act(async () => {
+      replaceBeat(await api.showVersion(id, beat.id, beat.version + step));
+      watchMemory();
+    });
   }
 
   async function openMore() {
@@ -248,10 +318,13 @@
         {streaming}
         {generating}
         {rewriteSeq}
+        {extendId}
+        {truncatedId}
         selectedId={selected?.id ?? null}
         {editingId}
         onpress={(b) => ((selected = b), (editingId = null))}
         onversion={switchVersion}
+        onextend={extend}
         onsave={saveEdit}
         oncancel={() => (editingId = null)}
       />
