@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import * as repo from '../characters/repo.ts';
-import { BRIEF_THRESHOLD, brainstorm, condense, fullText } from '../characters/ai.ts';
+import { BRIEF_THRESHOLD, brainstorm, condense, fullText, translate } from '../characters/ai.ts';
 import { fieldsToCard, normalizeCard, writeCardToPng, type StCard } from '../../shared/stcard.ts';
-import type { CharacterInput, CharacterKind } from '../../shared/types.ts';
+import type { CharacterFields, CharacterInput, CharacterKind } from '../../shared/types.ts';
 import { defaultAvatar } from '../config.ts';
+import { friendlyError } from '../llm/errors.ts';
 
 type IdParams = { Params: { id: string } };
 
@@ -63,7 +64,7 @@ export async function characterRoutes(app: FastifyInstance) {
       repo.setBrief(c.id, brief);
       return { brief };
     } catch (err) {
-      return reply.code(502).send({ error: `连不上模型：${(err as Error).message}` });
+      return reply.code(502).send({ error: friendlyError(err) });
     }
   });
 
@@ -75,10 +76,19 @@ export async function characterRoutes(app: FastifyInstance) {
       try {
         return await brainstorm(idea, req.body.kind === 'persona' ? 'persona' : 'character', req.body.avoid ?? []);
       } catch (err) {
-        return reply.code(502).send({ error: `生成失败：${(err as Error).message}` });
+        return reply.code(502).send({ error: friendlyError(err) });
       }
     },
   );
+
+  app.post<{ Body: { fields?: CharacterFields } }>('/api/characters/translate', async (req, reply) => {
+    if (!req.body?.fields) return reply.code(400).send({ error: '没有要翻译的内容' });
+    try {
+      return await translate(req.body.fields);
+    } catch (err) {
+      return reply.code(502).send({ error: friendlyError(err) });
+    }
+  });
 
   app.get<IdParams>('/api/characters/:id/avatar', (req, reply) => {
     const png = repo.readAvatar(Number(req.params.id));

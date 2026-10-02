@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { kobold } from '../llm/model.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
+import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
 import { buildPrompt, tidy } from '../story/prompt.ts';
 import type { GenEvent, NewStoryInput, Pov, StoryPatch } from '../../shared/types.ts';
@@ -130,7 +131,7 @@ export async function storyRoutes(app: FastifyInstance) {
       // Keep whatever was written before the failure.
       const clean = tidy(text);
       if (clean) send({ type: 'done', beat: repo.addBeat(storyId, 'ai', clean), stopped: true });
-      send({ type: 'error', message: `连不上模型：${(err as Error).message}` });
+      send({ type: 'error', message: friendlyError(err) });
     } finally {
       running = null;
       reply.raw.end();

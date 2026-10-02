@@ -18,7 +18,7 @@ export async function readCardFile(file: File, kind: CharacterKind): Promise<Cha
   try {
     json = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
-    throw new Error('只支持 PNG 或 JSON 格式的角色卡');
+    throw new Error('只支持图片角色卡（.png）或文本角色卡（.json）');
   }
   const card = normalizeCard(json);
   return { ...cardToFields(card), kind, adult: false, source: 'import', card };

@@ -1,4 +1,5 @@
 // KoboldCpp native API adapter. All model calls go through this module.
+import { friendlyError } from './errors.ts';
 
 export interface GenParams {
   maxLength?: number;
@@ -33,7 +34,7 @@ export class Kobold {
       ]);
       return { ok: true, model: String(model.result).replace(/^koboldcpp\//, ''), maxContext: ctx.value };
     } catch (err) {
-      return { ok: false, error: (err as Error).message };
+      return { ok: false, error: friendlyError(err) };
     }
   }
 
@@ -57,7 +58,7 @@ export class Kobold {
       body: this.body(prompt, params),
       signal: AbortSignal.timeout(180_000),
     });
-    if (!res.ok) throw new Error(`KoboldCpp 返回 ${res.status}`);
+    if (!res.ok) throw new Error(`模型服务返回 ${res.status}`);
     const data = await res.json();
     return data.results?.[0]?.text ?? '';
   }
@@ -68,7 +69,7 @@ export class Kobold {
       headers: { 'Content-Type': 'application/json' },
       body: this.body(prompt, params),
     });
-    if (!res.ok || !res.body) throw new Error(`KoboldCpp 返回 ${res.status}`);
+    if (!res.ok || !res.body) throw new Error(`模型服务返回 ${res.status}`);
 
     const decoder = new TextDecoder();
     let buffer = '';

@@ -27,7 +27,7 @@
       stories = await api.listStories();
       error = '';
     } catch {
-      error = '连不上 Tavern 服务';
+      error = '连不上服务器，请确认电脑上的服务已经启动';
     }
   }
   onMount(load);

@@ -70,7 +70,7 @@ interface Chunk {
 }
 
 function readChunks(bytes: Uint8Array): Chunk[] {
-  if (!isPng(bytes)) throw new Error('不是 PNG 文件');
+  if (!isPng(bytes)) throw new Error('这不是一张角色卡图片');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const chunks: Chunk[] = [];
   let pos = 8;

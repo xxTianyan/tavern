@@ -1,6 +1,7 @@
 import type {
   Character,
   CharacterCandidate,
+  CharacterFields,
   CharacterInput,
   CharacterKind,
   GenEvent,
@@ -44,6 +45,8 @@ export const updateCharacter = (id: number, input: CharacterInput) =>
 export const deleteCharacter = (id: number) => json(`/api/characters/${id}`, send('DELETE'));
 export const copyCharacter = (id: number) => json<Character>(`/api/characters/${id}/copy`, send('POST'));
 export const regenerateBrief = (id: number) => json<{ brief: string }>(`/api/characters/${id}/brief`, send('POST'));
+export const translateCharacter = (fields: CharacterFields) =>
+  json<CharacterFields>('/api/characters/translate', send('POST', { fields }));
 export const brainstorm = (idea: string, kind: CharacterKind, avoid: string[]) =>
   json<CharacterCandidate>('/api/characters/candidates', send('POST', { idea, kind, avoid }));
 

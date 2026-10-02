@@ -23,7 +23,7 @@
     try {
       all = await api.listCharacters();
     } catch {
-      error = '连不上 Tavern 服务';
+      error = '连不上服务器，请确认电脑上的服务已经启动';
     }
   }
   onMount(load);
@@ -93,7 +93,7 @@
           </li>
         {:else}
           <li class="empty">
-            {kind === 'persona' ? '还没有身份。点右上角的 ＋ 写下你想扮演的人。' : '还没有角色。点右上角的 ＋ 导入角色卡，或者让 AI 帮你构思。'}
+            {kind === 'persona' ? '还没有身份。点右上角的 ＋ 写下你想扮演的人。' : '还没有角色。点右上角的 ＋ 导入角色卡，或者用一句话生成。'}
           </li>
         {/each}
       </ul>
@@ -113,8 +113,8 @@
 {#if adding}
   <Sheet label="添加{label}" onclose={() => (adding = false)}>
     <div class="head"><h2>添加{label}</h2></div>
-    <button class="row" onclick={() => fileInput.click()}><span>导入角色卡</span><em>SillyTavern 的 PNG 或 JSON</em></button>
-    <button class="row" onclick={() => go(`/characters/generate/${kind}`)}><span>一句话生成</span><em>AI 给出几个候选</em></button>
+    <button class="row" onclick={() => fileInput.click()}><span>导入角色卡</span><em>图片卡或文本卡，酒馆通用格式</em></button>
+    <button class="row" onclick={() => go(`/characters/generate/${kind}`)}><span>一句话生成</span><em>自动构思几个候选</em></button>
     <button class="row" onclick={() => ((draft.value = null), go(`/characters/new/${kind}`))}>
       <span>手写</span><em>只填关键几项</em>
     </button>
@@ -126,8 +126,8 @@
   <Sheet label="角色操作" onclose={() => (picked = null)}>
     <div class="head"><h2>{c.name}</h2><p>{c.summary}</p></div>
     <button class="row" onclick={() => go(`/characters/${c.id}`)}><span>编辑</span></button>
-    <button class="row" onclick={() => exportCard(c, 'png')}><span>导出 PNG 角色卡</span><em>可以导入 SillyTavern</em></button>
-    <button class="row" onclick={() => exportCard(c, 'json')}><span>导出 JSON</span></button>
+    <button class="row" onclick={() => exportCard(c, 'png')}><span>导出为图片卡</span><em>其他酒馆软件也能导入</em></button>
+    <button class="row" onclick={() => exportCard(c, 'json')}><span>导出为文本卡</span></button>
     <button class="row" onclick={() => act(() => api.copyCharacter(c.id))}><span>复制</span></button>
     {#if confirmDelete}
       <div class="confirm">

@@ -23,6 +23,7 @@
   let showMore = $state(false);
   let saving = $state(false);
   let condensing = $state(false);
+  let translating = $state(false);
   let confirmDelete = $state(false);
   let error = $state('');
   let avatarInput: HTMLInputElement;
@@ -121,6 +122,26 @@
     }
   }
 
+  // A card written mostly in Latin script (usually an English card from the web).
+  const foreign = $derived.by(() => {
+    const text = Object.values(fields).join('');
+    const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+    const cjk = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
+    return latin > 40 && latin > cjk * 2;
+  });
+
+  async function translateAll() {
+    translating = true;
+    error = '';
+    try {
+      fields = await api.translateCharacter($state.snapshot(fields));
+    } catch (err) {
+      error = (err as Error).message;
+    } finally {
+      translating = false;
+    }
+  }
+
   async function recondense() {
     if (!id) return;
     condensing = true;
@@ -174,6 +195,14 @@
           </label>
         </div>
       </div>
+      {#if foreign}
+        <div class="foreign">
+          <p>这张角色卡是外文的。翻译成中文后，名字和设定会更好地融进故事。</p>
+          <button type="button" onclick={translateAll} disabled={translating}>
+            {translating ? '正在翻译，长卡片要等半分钟左右……' : '翻译成中文'}
+          </button>
+        </div>
+      {/if}
       {#if source === 'import' && !id}
         <p class="note">已从角色卡读取。原卡的描述放在下面"更多设定 → 其他设定"里，可以按需整理到对应的项目。</p>
       {/if}
@@ -205,7 +234,7 @@
         <div class="brief">
           <div class="brief-head">
             <span>给模型看的精简版</span>
-            <button type="button" onclick={recondense} disabled={condensing}>{condensing ? '正在精简……' : '让 AI 重新精简'}</button>
+            <button type="button" onclick={recondense} disabled={condensing}>{condensing ? '正在精简……' : '重新精简'}</button>
           </div>
           <textarea id="char-brief" bind:value={brief} rows="5" placeholder="设定较短时留空即可，生成时直接使用上面的全部内容。"></textarea>
         </div>
@@ -221,8 +250,8 @@
 
       {#if id}
         <div class="extra">
-          <button type="button" onclick={() => exportCard('png')}>导出 PNG 角色卡</button>
-          <button type="button" onclick={() => exportCard('json')}>导出 JSON</button>
+          <button type="button" onclick={() => exportCard('png')}>导出为图片卡</button>
+          <button type="button" onclick={() => exportCard('json')}>导出为文本卡</button>
         </div>
         {#if confirmDelete}
           <div class="confirm">
@@ -325,6 +354,29 @@
     font-size: 13px;
     line-height: 1.7;
     color: var(--accent);
+  }
+  .foreign {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 14px;
+    border: 1px solid var(--accent-line);
+    font-size: 14px;
+    line-height: 1.7;
+  }
+  .foreign p {
+    margin: 0;
+  }
+  .foreign button {
+    justify-self: start;
+    padding: 8px 16px;
+    border-radius: 18px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 14px;
+  }
+  .foreign button:disabled {
+    opacity: 0.7;
   }
   .toggle {
     justify-self: start;

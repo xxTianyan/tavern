@@ -102,7 +102,7 @@
 
     <label>
       <span>开场场景</span>
-      <textarea id="new-opening" bind:value={opening} rows="2" placeholder="雨夜，旧港区码头。留空则由 AI 决定"></textarea>
+      <textarea id="new-opening" bind:value={opening} rows="2" placeholder="雨夜，旧港区码头。留空则自动安排"></textarea>
     </label>
 
     <button class="submit" type="submit" disabled={saving}>{saving ? '正在创建……' : '创建故事'}</button>

@@ -54,7 +54,7 @@ function saveAvatar(id: number, avatar: string | null | undefined): number | nul
     return 0;
   }
   const bytes = base64ToBytes(avatar);
-  if (!isPng(bytes)) throw new Error('头像必须是 PNG 图片');
+  if (!isPng(bytes)) throw new Error('头像图片的格式不对');
   writeFileSync(avatarPath(id), bytes);
   return 1;
 }
