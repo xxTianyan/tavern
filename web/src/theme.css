@@ -1,0 +1,75 @@
+/* 纸书（日间）is the default; 夜读 follows the system dark mode. */
+:root {
+  --bg: #f3ecdf;
+  --ink: #3b342b;
+  --mute: #9a8e7c;
+  --line: #ddd2bf;
+  --accent: #8b6f47;
+  --accent-line: #c8ab80;
+  --sheet: #fbf7ef;
+  --field: #fbf7ef;
+  --on-accent: #fbf7ef;
+  --highlight: #e8dcc6;
+  --scrim: rgba(40, 32, 22, 0.38);
+  --danger: #a4473a;
+
+  --serif: 'Songti SC', 'Noto Serif SC', 'Source Han Serif SC', 'STSong', serif;
+  --sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --read-size: 17px;
+  --app-height: 100dvh;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #17161a;
+    --ink: #d9d4ca;
+    --mute: #7d776d;
+    --line: #2c2a30;
+    --accent: #c9a36a;
+    --accent-line: #6b5a3e;
+    --sheet: #1f1e23;
+    --field: #222127;
+    --on-accent: #17161a;
+    --highlight: #2a2620;
+    --scrim: rgba(0, 0, 0, 0.5);
+    --danger: #d98a7d;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+#app {
+  height: var(--app-height);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,79 @@
+// KoboldCpp native API adapter. All model calls go through this module.
+
+export interface GenParams {
+  maxLength?: number;
+  temperature?: number;
+  topP?: number;
+  repPen?: number;
+  stop?: string[];
+}
+
+export interface StreamChunk {
+  text: string;
+  finishReason: string | null;
+}
+
+const GENKEY = 'tavern';
+
+export class Kobold {
+  baseUrl: string;
+
+  constructor(baseUrl: string) {
+    this.baseUrl = baseUrl.replace(/\/+$/, '');
+  }
+
+  async status(): Promise<{ ok: boolean; model?: string; maxContext?: number; error?: string }> {
+    try {
+      const signal = AbortSignal.timeout(4000);
+      const [model, ctx] = await Promise.all([
+        fetch(`${this.baseUrl}/api/v1/model`, { signal }).then((r) => r.json()),
+        fetch(`${this.baseUrl}/api/extra/true_max_context_length`, { signal }).then((r) => r.json()),
+      ]);
+      return { ok: true, model: String(model.result).replace(/^koboldcpp\//, ''), maxContext: ctx.value };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  }
+
+  async *stream(prompt: string, params: GenParams = {}): AsyncGenerator<StreamChunk> {
+    const body = {
+      prompt,
+      max_length: params.maxLength ?? 500,
+      temperature: params.temperature ?? 0.8,
+      top_p: params.topP ?? 0.95,
+      rep_pen: params.repPen ?? 1.05,
+      stop_sequence: params.stop ?? [],
+      genkey: GENKEY,
+    };
+    const res = await fetch(`${this.baseUrl}/api/extra/generate/stream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok || !res.body) throw new Error(`KoboldCpp 返回 ${res.status}`);
+
+    const decoder = new TextDecoder();
+    let buffer = '';
+    for await (const bytes of res.body) {
+      buffer += decoder.decode(bytes, { stream: true });
+      let sep: number;
+      while ((sep = buffer.indexOf('\n\n')) !== -1) {
+        const event = buffer.slice(0, sep);
+        buffer = buffer.slice(sep + 2);
+        for (const line of event.split('\n')) {
+          if (!line.startsWith('data:')) continue;
+          const data = JSON.parse(line.slice(5));
+          yield { text: data.token ?? '', finishReason: data.finish_reason ?? null };
+        }
+      }
+    }
+  }
+
+  async abort(): Promise<void> {
+    await fetch(`${this.baseUrl}/api/extra/abort`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ genkey: GENKEY }),
+    }).catch(() => {});
+  }
+}

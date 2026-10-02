@@ -1,0 +1,515 @@
+<title>Tavern 设计总览</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600&display=swap">
+<style>
+/* Layout: one reading column for prose; a wide wrapping gallery of iPhone frames for the screens. */
+:root {
+  --bg: #f2ece1;
+  --surface: #faf6ee;
+  --ink: #2e2923;
+  --ink-2: #665c4f;
+  --ink-3: #978b79;
+  --line: #e0d5c2;
+  --accent: #8a5c33;
+  --accent-soft: #ecdfcb;
+  --frame: #2b2926;
+
+  --p-bg: #f3ecdf;
+  --p-ink: #3b342b;
+  --p-mute: #9a8e7c;
+  --p-line: #ddd2bf;
+  --p-acc: #8b6f47;
+  --p-acc-l: #c8ab80;
+  --p-hi: #e8dcc6;
+  --p-sheet: #fbf7ef;
+  --n-bg: #17161a;
+  --n-ink: #d9d4ca;
+  --n-mute: #7d776d;
+  --n-line: #2c2a30;
+  --n-acc: #c9a36a;
+  --n-field: #222127;
+  --scrim: rgba(40, 32, 22, 0.38);
+
+  --serif: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "STSong", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131216; --surface: #1b1a1f; --ink: #e7e1d6; --ink-2: #aaa194; --ink-3: #7c7469;
+    --line: #2f2d34; --accent: #d3aa75; --accent-soft: #2d261d; --frame: #45424b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #131216; --surface: #1b1a1f; --ink: #e7e1d6; --ink-2: #aaa194; --ink-3: #7c7469;
+  --line: #2f2d34; --accent: #d3aa75; --accent-soft: #2d261d; --frame: #45424b;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 15px; line-height: 1.7; padding-inline: 20px; padding-block: 0 64px; }
+.wrap { max-width: 1180px; margin: 0 auto; }
+.col { max-width: 760px; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.2; letter-spacing: 0.02em; }
+h2 { font-size: 24px; line-height: 1.3; }
+h3 { font-size: 17px; line-height: 1.4; }
+p { margin: 0; }
+section { padding-block: 44px 8px; display: grid; gap: 18px; }
+.eyebrow { font-size: 12px; letter-spacing: 0.18em; color: var(--ink-3); }
+.lead { font-family: var(--serif); font-size: 18px; line-height: 1.9; color: var(--ink-2); }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; color: var(--ink-3); }
+.rule { border: 0; border-top: 1px solid var(--line); margin: 0; }
+
+header.top { padding-block: 56px 8px; display: grid; gap: 16px; border-bottom: 1px solid var(--line); padding-bottom: 32px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--ink-3); }
+.pill { display: inline-block; font-size: 12px; padding: 2px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+
+.decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0; border-top: 1px solid var(--line); }
+.decisions div { padding: 14px 16px 14px 0; border-bottom: 1px solid var(--line); display: grid; gap: 2px; min-width: 0; }
+.decisions b { font-weight: 600; font-size: 14px; }
+.decisions span { font-size: 13px; color: var(--ink-2); }
+
+.arch { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; }
+.node { flex: 1 1 180px; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 4px; }
+.node b { font-family: var(--serif); font-size: 16px; font-weight: 600; }
+.node span { font-size: 13px; color: var(--ink-2); }
+.link { flex: 0 0 auto; align-self: center; font-size: 12px; color: var(--ink-3); text-align: center; line-height: 1.4; padding: 0 2px; }
+.link i { display: block; font-style: normal; font-size: 18px; color: var(--accent); }
+
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(296px, 1fr)); gap: 40px 24px; justify-items: center; }
+figure { margin: 0; display: grid; gap: 12px; width: 296px; max-width: 100%; }
+figcaption { display: grid; gap: 2px; padding-inline: 4px; }
+figcaption b { font-family: var(--serif); font-weight: 600; font-size: 15px; }
+figcaption span { font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+
+.phone { width: 296px; max-width: 100%; height: 600px; border-radius: 40px; border: 8px solid var(--frame); overflow: hidden; display: flex; flex-direction: column; position: relative; }
+.phone p { margin: 0; }
+.sb { display: flex; justify-content: space-between; padding: 10px 22px 0; font-size: 11px; font-family: var(--sans); font-weight: 600; }
+.paper { background: var(--p-bg); color: var(--p-ink); }
+.paper .sb { color: var(--p-ink); }
+.night { background: var(--n-bg); color: var(--n-ink); }
+.night .sb { color: var(--n-ink); }
+.bar { display: flex; justify-content: space-between; align-items: center; padding: 8px 18px 4px; font-size: 18px; line-height: 1; }
+.paper .bar { color: var(--p-mute); }
+.night .bar { color: var(--n-mute); }
+.bar small { font-size: 11px; font-family: var(--sans); }
+.read { flex: 1; overflow: hidden; padding: 6px 24px 0; font-family: var(--serif); font-size: 14px; line-height: 2; }
+.read p + p { margin-top: 8px; }
+.ind { text-indent: 2em; }
+.chap { text-align: center; padding: 18px 0 16px; }
+.chap .no { font-size: 11px; letter-spacing: 0.3em; }
+.chap .name { font-size: 22px; font-weight: 600; margin: 4px 0 6px; letter-spacing: 0.08em; }
+.chap .scene { font-size: 11px; font-family: var(--sans); }
+.chap .orn { font-size: 10px; letter-spacing: 0.6em; margin-top: 10px; }
+.paper .chap .no, .paper .chap .scene, .paper .chap .orn { color: var(--p-mute); }
+.night .chap .no, .night .chap .scene, .night .chap .orn { color: var(--n-mute); }
+.me { font-size: 13px; padding-left: 12px; margin: 14px 0; }
+.paper .me { color: var(--p-acc); border-left: 2px solid var(--p-acc-l); }
+.night .me { color: var(--n-acc); border-left: 2px solid #6b5a3e; }
+.swipe { text-align: right; font-family: var(--sans); font-size: 11px; color: var(--p-mute); margin-top: 2px; letter-spacing: 0.1em; }
+.caret { display: inline-block; width: 7px; height: 15px; vertical-align: -2px; background: var(--n-acc); margin-left: 2px; }
+.dock { display: flex; align-items: center; gap: 10px; padding: 10px 14px 22px; font-family: var(--sans); }
+.paper .dock { border-top: 1px solid var(--p-line); }
+.field { flex: 1; font-size: 13px; padding: 9px 14px; border-radius: 20px; }
+.paper .field { background: var(--p-sheet); color: var(--p-mute); border: 1px solid var(--p-line); }
+.night .field { background: var(--n-field); color: var(--n-mute); }
+.btn { font-size: 13px; padding: 8px 16px; border-radius: 20px; white-space: nowrap; }
+.paper .btn { background: var(--p-acc); color: var(--p-sheet); }
+.night .btn { background: var(--n-acc); color: var(--n-bg); }
+.btn.ghost { background: transparent; border: 1px solid var(--n-acc); color: var(--n-acc); }
+
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--p-sheet); color: var(--p-ink); border-radius: 18px 18px 0 0; padding: 10px 18px 26px; font-family: var(--sans); display: grid; gap: 2px; }
+.grab { width: 36px; height: 4px; border-radius: 4px; background: var(--p-line); margin: 0 auto 8px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 2px; font-size: 14px; border-bottom: 1px solid var(--p-line); }
+.row:last-child { border-bottom: 0; }
+.row em { font-style: normal; font-size: 12px; color: var(--p-mute); text-align: right; }
+.row.danger { color: #a4473a; }
+.hi { background: var(--p-hi); border-radius: 6px; margin: 0 -8px; padding: 4px 8px; }
+.opt { border: 1px solid var(--p-line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 2px; background: var(--p-bg); }
+.opt.on { border-color: var(--p-acc); }
+.opt b { font-size: 14px; font-weight: 600; }
+.opt span { font-size: 12px; color: var(--p-mute); line-height: 1.5; }
+.sheet h4 { margin: 0 0 4px; font-family: var(--serif); font-size: 16px; font-weight: 600; }
+.sheet .sub { font-size: 12px; color: var(--p-mute); margin-bottom: 10px; }
+.cancel { text-align: center; font-size: 14px; color: var(--p-mute); padding-top: 12px; }
+
+.ui { flex: 1; overflow: hidden; padding: 4px 18px 0; font-family: var(--sans); display: grid; align-content: start; gap: 12px; }
+.ui h5 { margin: 6px 0 0; font-family: var(--serif); font-size: 24px; font-weight: 600; }
+.search { font-size: 13px; color: var(--p-mute); background: var(--p-sheet); border: 1px solid var(--p-line); border-radius: 10px; padding: 7px 12px; }
+.tabs { display: flex; gap: 16px; font-size: 13px; color: var(--p-mute); border-bottom: 1px solid var(--p-line); }
+.tabs span { padding-bottom: 7px; }
+.tabs .on { color: var(--p-ink); border-bottom: 2px solid var(--p-acc); }
+.book { display: flex; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--p-line); }
+.spine { width: 40px; height: 56px; border-radius: 3px 6px 6px 3px; flex: none; display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 13px; color: #f6efe2; }
+.book .t { font-family: var(--serif); font-size: 15px; font-weight: 600; }
+.book .c { font-size: 11px; color: var(--p-mute); }
+.book .l { font-family: var(--serif); font-size: 12px; color: var(--p-ink); opacity: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 190px; }
+.fab { position: absolute; right: 18px; bottom: 76px; background: var(--p-acc); color: var(--p-sheet); font-family: var(--sans); font-size: 13px; padding: 9px 16px; border-radius: 20px; }
+.nav { display: flex; justify-content: space-around; padding: 10px 0 22px; border-top: 1px solid var(--p-line); font-family: var(--sans); font-size: 11px; color: var(--p-mute); }
+.nav .on { color: var(--p-acc); }
+.steps { display: flex; gap: 6px; }
+.steps i { flex: 1; height: 3px; border-radius: 3px; background: var(--p-line); }
+.steps i.on { background: var(--p-acc); }
+.pick { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--p-line); border-radius: 12px; background: var(--p-sheet); }
+.pick.on { border-color: var(--p-acc); }
+.av { width: 34px; height: 34px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 14px; color: #f6efe2; }
+.pick .n { font-size: 14px; font-weight: 600; }
+.pick .d { font-size: 11px; color: var(--p-mute); }
+.pick .ck { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--p-line); font-size: 12px; display: flex; align-items: center; justify-content: center; }
+.pick.on .ck { background: var(--p-acc); border-color: var(--p-acc); color: var(--p-sheet); }
+.ghostrow { display: flex; gap: 8px; }
+.ghostrow span { flex: 1; text-align: center; font-size: 12px; padding: 8px 0; border: 1px dashed var(--p-acc-l); border-radius: 10px; color: var(--p-acc); }
+.seg { display: flex; background: var(--p-hi); border-radius: 9px; padding: 3px; font-size: 13px; }
+.seg span { flex: 1; text-align: center; padding: 5px 0; border-radius: 7px; color: var(--p-mute); }
+.seg .on { background: var(--p-sheet); color: var(--p-ink); }
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.card { background: var(--p-sheet); border: 1px solid var(--p-line); border-radius: 12px; padding: 12px; display: grid; gap: 6px; }
+.card .n { font-family: var(--serif); font-size: 14px; font-weight: 600; }
+.card .d { font-size: 11px; color: var(--p-mute); line-height: 1.5; }
+.menu { position: absolute; right: 14px; top: 78px; width: 170px; background: var(--p-sheet); border: 1px solid var(--p-line); border-radius: 12px; padding: 4px 0; font-family: var(--sans); box-shadow: 0 10px 30px rgba(60, 45, 25, 0.18); }
+.menu div { padding: 9px 14px; font-size: 13px; display: grid; }
+.menu div + div { border-top: 1px solid var(--p-line); }
+.menu em { font-style: normal; font-size: 11px; color: var(--p-mute); }
+
+.flows { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.flow { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.flow ol { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: 14px; color: var(--ink-2); }
+.flow ol b { color: var(--ink); font-weight: 600; }
+
+.budget { display: grid; gap: 12px; }
+.stack { display: flex; height: 34px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+.stack div { height: 100%; }
+.axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 24px; font-size: 13px; }
+.legend div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.legend i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.legend span { color: var(--ink-2); }
+.legend b { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--ink); }
+.b1 { background: #8a5c33; } .b2 { background: #a9774a; } .b3 { background: #c49a6c; } .b4 { background: #5f7a6a; }
+.b5 { background: #86a090; } .b6 { background: #3f5d78; } .b7 { background: #9b6a8a; }
+.b8 { background: repeating-linear-gradient(135deg, transparent 0 5px, var(--line) 5px 6px); }
+
+.list { display: grid; gap: 0; border-top: 1px solid var(--line); }
+.list > div { display: grid; grid-template-columns: 2.2em 1fr; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.list .k { font-family: var(--serif); color: var(--accent); font-variant-numeric: tabular-nums; }
+.list .v { min-width: 0; color: var(--ink-2); }
+.list .v b { color: var(--ink); font-weight: 600; }
+.review { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; display: grid; gap: 12px; }
+.review ul { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; font-size: 14px; color: var(--ink-2); }
+.review ul b { color: var(--ink); font-weight: 600; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.tags span { font-size: 12px; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--ink-2); }
+.no-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.no-list span { font-size: 13px; padding: 4px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); text-decoration: line-through; text-decoration-color: var(--ink-3); }
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <p class="eyebrow">TAVERN · 设计总览 · v0.2</p>
+  <h1>一本可以和你对话的小说</h1>
+  <p class="lead col">一个只给自己用的互动小说 Tavern。模型运行在家里的 Windows 电脑上，用 iPhone 像读纸书一样读故事，读到哪儿写到哪儿。</p>
+  <div class="meta"><span>2026-10-02</span><span>对应文档：产品需求 v0.2 · 技术方案 v0.1</span><span class="pill">已审核</span></div>
+</header>
+
+<section>
+  <h2>已经定下的事</h2>
+  <div class="decisions">
+    <div><b>自己开发</b><span>不改 SillyTavern 源码，但能导入导出它的角色卡和世界书</span></div>
+    <div><b>本地模型</b><span>KoboldCpp + Qwen3.5 9B，上下文 32K，显存 12GB</span></div>
+    <div><b>只在家里用</b><span>局域网访问，设访问密码；不做外网</span></div>
+    <div><b>iPhone 优先</b><span>添加到主屏幕后全屏打开，像一个 App</span></div>
+    <div><b>纸书风格</b><span>暖纸色、宋体、段首缩进；另有夜读配色</span></div>
+    <div><b>一次一段</b><span>点一下"继续"生成一个叙事段落，不连续推进</span></div>
+    <div><b>先故事，后角色</b><span>新建时先写故事背景，再挑出场角色</span></div>
+    <div><b>两种改法</b><span>重写、编辑、删除时，可在当前故事改（后面的段落移除），也可另存为新故事</span></div>
+    <div><b>尺度跟着故事走</b><span>成人向风格标签决定每个故事的尺度，不设全局开关</span></div>
+    <div><b>视角跟着故事走</b><span>第一、第二、第三人称，每个故事自己选</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>东西放在哪里</h2>
+  <div class="arch">
+    <div class="node"><b>iPhone</b><span>Safari 全屏 Web App，只负责显示和输入</span></div>
+    <div class="link"><i>→</i>家庭 Wi-Fi<br>访问密码</div>
+    <div class="node"><b>Windows · Tavern</b><span>故事、角色、记忆都存在这里的一个数据库文件里</span></div>
+    <div class="link"><i>→</i>本机</div>
+    <div class="node"><b>Windows · KoboldCpp</b><span>Qwen3.5 9B 负责写作和后台整理</span></div>
+  </div>
+  <p class="small col">开发期间 Tavern 跑在 Mac 上，直接连 Windows 上的 KoboldCpp（192.168.0.104:5001）。开发完通过 GitHub 私有仓库同步到 Windows 运行。故事内容始终不出家门。</p>
+</section>
+
+<section>
+  <h2>界面</h2>
+  <p class="muted col">所有屏幕按 iPhone 尺寸绘制。阅读页没有常驻的状态栏、数值或菜单，管理功能都藏在长按和"更多"里。</p>
+  <div class="gallery">
+
+    <figure>
+      <div class="phone paper">
+        <div class="sb"><span>21:14</span><span>●●● 82%</span></div>
+        <div class="bar"><span>‹</span><small>雾港</small><span>⋯</span></div>
+        <div class="read">
+          <div class="chap">
+            <p class="no">第 三 章</p>
+            <p class="name">雨夜码头</p>
+            <p class="scene">深夜 · 旧港区 · 林叙、沈既白</p>
+            <p class="orn">· · ·</p>
+          </div>
+          <p class="ind">雨停的时候，码头只剩下一盏灯。林叙把伞收起，水顺着伞骨淌进鞋里。</p>
+          <p class="ind">“你来晚了。”沈既白没有回头，“船已经走了。”</p>
+          <p class="me">我走到他身边，看向远处的灯火。</p>
+          <p class="ind">他终于侧过脸，眼底有一点笑意，像是早就料到林叙会来。</p>
+          <p class="swipe">‹ 2 / 3 ›</p>
+        </div>
+        <div class="dock"><span class="field">接下来……</span><span class="btn">继续</span></div>
+      </div>
+      <figcaption><b>故事页 · 纸书</b><span>新章节或换场景时插入章节标题页，随正文滚走。你的行动用左侧细线标出。重新生成过的段落下方可以左右切换版本。</span></figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone night">
+        <div class="sb"><span>23:40</span><span>●●● 64%</span></div>
+        <div class="bar"><span>‹</span><small>雾港</small><span>⋯</span></div>
+        <div class="read">
+          <p class="ind">他终于侧过脸，眼底有一点笑意，像是早就料到林叙会来。</p>
+          <p class="me">“下一班船什么时候？”</p>
+          <p class="ind">“明早六点。”沈既白把烟按灭在栏杆上，火星落进水里，“不过你要找的人，不在那班船上。”</p>
+          <p class="ind">远处传来汽笛声。他从大衣内袋里取出一张折得很小的船票<span class="caret"></span></p>
+        </div>
+        <div class="dock"><span class="field">接下来……</span><span class="btn ghost">停止</span></div>
+      </div>
+      <figcaption><b>故事页 · 夜读，生成中</b><span>文字逐字出现。生成时按钮变成"停止"，停下后已写出的部分保留。配色可以跟随 iPhone 的深色模式。</span></figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone paper">
+        <div class="sb"><span>21:15</span><span>●●● 82%</span></div>
+        <div class="bar"><span>‹</span><small>雾港</small><span>⋯</span></div>
+        <div class="read">
+          <p class="ind">雨停的时候，码头只剩下一盏灯。林叙把伞收起，水顺着伞骨淌进鞋里。</p>
+          <p class="ind hi">“你来晚了。”沈既白没有回头，“船已经走了。”</p>
+          <p class="me">我走到他身边，看向远处的灯火。</p>
+        </div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div class="row"><span>重新生成</span><em>换一种写法</em></div>
+          <div class="row"><span>编辑</span><em>自己改这一段</em></div>
+          <div class="row"><span>从这里分支</span><em>另开一个新故事</em></div>
+          <div class="row danger"><span>删除此后内容</span><em>回到这一段</em></div>
+          <div class="cancel">取消</div>
+        </div>
+      </div>
+      <figcaption><b>长按段落</b><span>长按任意一段，弹出四个操作。被选中的段落轻微高亮。</span></figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone paper">
+        <div class="sb"><span>21:15</span><span>●●● 82%</span></div>
+        <div class="bar"><span>‹</span><small>雾港</small><span>⋯</span></div>
+        <div class="read">
+          <p class="ind">雨停的时候，码头只剩下一盏灯。林叙把伞收起，水顺着伞骨淌进鞋里。</p>
+          <p class="ind hi">“你来晚了。”沈既白没有回头，“船已经走了。”</p>
+        </div>
+        <div class="scrim"></div>
+        <div class="sheet" style="gap:10px">
+          <div class="grab"></div>
+          <div><h4>重新生成这一段</h4><p class="sub">后面还有 6 段内容。要怎么处理？</p></div>
+          <div class="opt on"><b>在当前故事中修改</b><span>旧版本会保留，可以左右切换。后面的 6 段会被移除。</span></div>
+          <div class="opt"><b>另存为新故事</b><span>原故事不变。新故事从这一段分出来，在新故事里重新生成。</span></div>
+          <div class="cancel">取消</div>
+        </div>
+      </div>
+      <figcaption><b>选择处理方式</b><span>重新生成、编辑、删除此后内容都会先问这一步。"从这里分支"不问，直接开新故事。</span></figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone paper">
+        <div class="sb"><span>21:16</span><span>●●● 82%</span></div>
+        <div class="bar"><span>‹</span><small>雾港</small><span>⋯</span></div>
+        <div class="read">
+          <p class="ind">他终于侧过脸，眼底有一点笑意，像是早就料到林叙会来。</p>
+        </div>
+        <div class="scrim"></div>
+        <div class="sheet">
+          <div class="grab"></div>
+          <div><h4>第三章 · 雨夜码头</h4><p class="sub">深夜 · 旧港区 · 已写 42 段</p></div>
+          <div class="row"><span>登场角色</span><em>沈既白、林叙</em></div>
+          <div class="row"><span>故事状态</span><em>3 件未解决</em></div>
+          <div class="row"><span>长期记忆</span><em>12 条</em></div>
+          <div class="row"><span>世界书</span><em>5 条</em></div>
+          <div class="row"><span>故事分支</span><em>2 个</em></div>
+          <div class="row"><span>故事设置</span><em>风格、主角</em></div>
+          <div class="row"><span>导出和备份</span><em></em></div>
+        </div>
+      </div>
+      <figcaption><b>更多</b><span>点右上角 ⋯ 从底部拉出。记忆、状态、世界书都在这里查看和修改，平时不打扰阅读。</span></figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone paper">
+        <div class="sb"><span>21:20</span><span>●●● 81%</span></div>
+        <div class="ui">
+          <h5>故事</h5>
+          <div class="search">搜索故事或标签</div>
+          <div class="tabs"><span class="on">进行中</span><span>收藏</span><span>已归档</span><span>全部</span></div>
+          <div class="book"><div class="spine" style="background:#4d5f6e">雾</div><div><p class="t">雾港</p><p class="c">第三章 · 雨夜码头 · 刚刚</p><p class="l">他终于侧过脸，眼底有一点笑意……</p></div></div>
+          <div class="book"><div class="spine" style="background:#8a4b3c">长</div><div><p class="t">长安夜行</p><p class="c">第七章 · 西市 · 昨天</p><p class="l">灯笼在风里晃了一下，她收回了手……</p></div></div>
+          <div class="book"><div class="spine" style="background:#5c6e4f">岛</div><div><p class="t">无人岛来信</p><p class="c">第一章 · 渡口 · 9 月 28 日</p><p class="l">信封上没有邮戳，只有一个潦草的地名……</p></div></div>
+        </div>
+        <span class="fab">＋ 新建故事</span>
+        <div class="nav"><span class="on">故事</span><span>角色</span><span>设置</span></div>
+      </div>
+      <figcaption><b>故事库</b><span>打开 App 时直接回到上次的故事；在故事页点 ‹ 才来到这里。每本书显示章节、最后一句和时间。</span></figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone paper">
+        <div class="sb"><span>21:22</span><span>●●● 81%</span></div>
+        <div class="bar"><span>‹</span><small>新建故事 · 3 / 5</small><span></span></div>
+        <div class="ui">
+          <div class="steps"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div>
+          <h5 style="font-size:20px">谁会出场？</h5>
+          <p style="font-size:12px;color:var(--p-mute)">选 1～3 个角色。你扮演的是林叙。</p>
+          <div class="pick on"><span class="av" style="background:#4d5f6e">沈</span><div><p class="n">沈既白</p><p class="d">港口情报商，三十二岁</p></div><span class="ck">✓</span></div>
+          <div class="pick"><span class="av" style="background:#8a4b3c">苏</span><div><p class="n">苏晚</p><p class="d">报社记者，二十七岁</p></div><span class="ck"></span></div>
+          <div class="pick"><span class="av" style="background:#6e5a7a">顾</span><div><p class="n">顾言</p><p class="d">退役军医，三十五岁</p></div><span class="ck"></span></div>
+          <div class="ghostrow"><span>＋ 新建角色</span><span>导入角色卡</span></div>
+        </div>
+        <div class="dock"><span class="field" style="text-align:center">上一步</span><span class="btn">下一步</span></div>
+      </div>
+      <figcaption><b>新建故事</b><span>五步：故事背景 → 主角 → 出场角色 → 写作风格 → 开场场景。最后生成第一章标题页和开场段落。</span></figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone paper">
+        <div class="sb"><span>21:25</span><span>●●● 80%</span></div>
+        <div class="ui">
+          <div style="display:flex;justify-content:space-between;align-items:end"><h5>角色</h5><span style="font-size:22px;color:var(--p-acc)">＋</span></div>
+          <div class="seg"><span class="on">角色</span><span>我的身份</span></div>
+          <div class="cards">
+            <div class="card"><span class="av" style="background:#4d5f6e">沈</span><p class="n">沈既白</p><p class="d">港口情报商。话少，记仇，也记恩。</p></div>
+            <div class="card"><span class="av" style="background:#8a4b3c">苏</span><p class="n">苏晚</p><p class="d">报社记者。好奇心比胆子大。</p></div>
+            <div class="card"><span class="av" style="background:#6e5a7a">顾</span><p class="n">顾言</p><p class="d">退役军医。在 2 个故事中出场。</p></div>
+            <div class="card"><span class="av" style="background:#5c6e4f">阿</span><p class="n">阿檀</p><p class="d">茶馆老板娘。来自导入的角色卡。</p></div>
+          </div>
+        </div>
+        <div class="menu">
+          <div>导入角色卡<em>PNG 或 JSON</em></div>
+          <div>一句话生成<em>AI 起草，你来改</em></div>
+          <div>手写<em>只填关键字段</em></div>
+        </div>
+        <div class="nav"><span>故事</span><span class="on">角色</span><span>设置</span></div>
+      </div>
+      <figcaption><b>角色库</b><span>三种方式添加角色。"我的身份"里放你扮演的主角，不同故事可以用不同身份。</span></figcaption>
+    </figure>
+
+  </div>
+</section>
+
+<section class="col">
+  <h2>几条主要路径</h2>
+</section>
+<div class="flows" style="margin-top:18px">
+  <div class="flow">
+    <h3>打开 App</h3>
+    <ol>
+      <li>点主屏幕上的图标</li>
+      <li><b>直接回到上次的故事</b>，停在读到的位置</li>
+      <li>点 ‹ 进入故事库，换一本</li>
+    </ol>
+  </div>
+  <div class="flow">
+    <h3>写下一段</h3>
+    <ol>
+      <li>输入行动或对白后发送；或者什么都不写，点"继续"</li>
+      <li>一段文字逐字出现，写完自动停下</li>
+      <li>后台悄悄整理：谁在场、发生了什么、有没有换场景</li>
+    </ol>
+  </div>
+  <div class="flow">
+    <h3>改写过去</h3>
+    <ol>
+      <li>长按某一段，选重新生成、编辑或删除此后内容</li>
+      <li>选择<b>在当前故事中修改</b>或<b>另存为新故事</b></li>
+      <li>另存的新故事出现在故事库里，标明从哪里分出</li>
+    </ol>
+  </div>
+</div>
+
+<section class="col">
+  <h2>模型每次能看到什么</h2>
+  <p class="muted">32K 上下文不全部用满。小模型在太长的上下文里写得更差、也更慢，所以每次只给它此刻需要的东西，总量控制在约 24K。故事写得再长，这个大小也基本不变：更早的内容会被压缩进章节摘要。</p>
+  <div class="budget">
+    <div class="stack" role="img" aria-label="32K 上下文的分配">
+      <div class="b1" style="width:3.05%"></div>
+      <div class="b2" style="width:8.54%"></div>
+      <div class="b3" style="width:4.58%"></div>
+      <div class="b4" style="width:7.63%"></div>
+      <div class="b5" style="width:2.44%"></div>
+      <div class="b6" style="width:42.72%"></div>
+      <div class="b7" style="width:3.13%"></div>
+      <div class="b8" style="width:27.91%"></div>
+    </div>
+    <div class="axis"><span>0</span><span>8K</span><span>16K</span><span>24K</span><span>32K</span></div>
+    <div class="legend">
+      <div><i class="b1"></i><span>基础规则和写作风格</span><b>1,000</b></div>
+      <div><i class="b2"></i><span>主角和在场角色（精简版卡）</span><b>2,800</b></div>
+      <div><i class="b3"></i><span>被触发的世界书条目</span><b>1,500</b></div>
+      <div><i class="b4"></i><span>长期记忆和章节摘要</span><b>2,500</b></div>
+      <div><i class="b5"></i><span>当前状态</span><b>800</b></div>
+      <div><i class="b6"></i><span>最近原文（约二三十段）</span><b>14,000</b></div>
+      <div><i class="b7"></i><span>留给这一段输出</span><b>1,024</b></div>
+      <div><i class="b8"></i><span>刻意留空</span><b>9,144</b></div>
+    </div>
+  </div>
+</section>
+
+<section class="col">
+  <h2>第一版不做</h2>
+  <div class="no-list">
+    <span>连续自动推进</span><span>外网访问</span><span>多用户</span><span>原生 App</span><span>图片和语音</span><span>数值和好感度</span><span>多模型切换</span><span>ST 扩展和预设</span>
+  </div>
+  <p class="small">图片、语音和数值关系留作以后的扩展。所有角色都必须是明确的成年人，这条写进每次生成的基础规则，导入和新建角色时也会检查。</p>
+</section>
+
+<section class="col">
+  <h2>开发顺序</h2>
+  <p class="muted">每一步做完都能在 iPhone 上试用，你可以边用边提意见。</p>
+  <div class="list">
+    <div><span class="k">1</span><span class="v"><b>最小原型</b>：连上 KoboldCpp，在纸书页面里逐字显示文字</span></div>
+    <div><span class="k">2</span><span class="v"><b>故事库和故事页</b>：存储、打开、回到上次位置，纸书和夜读两种配色</span></div>
+    <div><span class="k">3</span><span class="v"><b>角色库</b>：手写、导入 ST 角色卡、一句话生成、我的身份</span></div>
+    <div><span class="k">4</span><span class="v"><b>新建故事</b>：五步流程和开场生成</span></div>
+    <div><span class="k">5</span><span class="v"><b>写和改</b>：继续、停止、重新生成、编辑、删除此后内容，两种处理方式</span></div>
+    <div><span class="k">6</span><span class="v"><b>记忆</b>：后台整理状态、章节摘要、上下文分配</span></div>
+    <div><span class="k">7</span><span class="v"><b>分支和备份</b>：从段落分支、故事导出导入、完整备份</span></div>
+    <div><span class="k">8</span><span class="v"><b>上线</b>：访问密码、iPhone 细节、部署到 Windows</span></div>
+    <div><span class="k">9</span><span class="v"><b>世界书</b>：导入 ST 世界书，按关键词触发</span></div>
+  </div>
+</section>
+
+<section class="col">
+  <h2>写作风格和视角</h2>
+  <p class="muted">新建故事的第四步选择。标签可以多选，之后也能在故事设置里改。每个标签对应一段写作要求，拼进给模型的提示词里。</p>
+  <div class="review">
+    <div><h3>基调</h3>
+      <div class="tags"><span>文艺</span><span>轻快</span><span>悬疑</span><span>古风</span><span>都市</span><span>奇幻</span><span>温情</span><span>黑色幽默</span><span>冷峻</span><span>细腻心理</span></div>
+    </div>
+    <div><h3>成人向</h3>
+      <div class="tags"><span>暧昧拉扯</span><span>慢热升温</span><span>情欲</span><span>感官细节</span><span>露骨描写</span><span>禁忌恋</span><span>支配与臣服</span></div>
+      <p class="small" style="margin-top:8px">尺度大致递进：暧昧拉扯和慢热升温以张力和暗示为主；情欲和感官细节直接写身体；露骨描写不回避、不淡出。一个成人向标签都不选时，亲密场景含蓄带过。所有角色必须是成年人，这条始终有效。</p>
+    </div>
+    <div><h3>叙事视角</h3>
+      <div class="tags"><span>第二人称 · 你推开门（默认）</span><span>第一人称 · 我推开门</span><span>第三人称 · 林叙推开门</span></div>
+      <p class="small" style="margin-top:8px">每个故事单独选。你用什么人称输入都可以，续写时统一成所选视角。上面的截图用的是第三人称。</p>
+    </div>
+  </div>
+</section>
+
+</div>

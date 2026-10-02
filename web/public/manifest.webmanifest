@@ -1,0 +1,9 @@
+{
+  "name": "Tavern",
+  "short_name": "Tavern",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#f3ecdf",
+  "theme_color": "#f3ecdf",
+  "icons": [{ "src": "/icon-180.png", "sizes": "180x180", "type": "image/png" }]
+}
