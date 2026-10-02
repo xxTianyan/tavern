@@ -5,6 +5,7 @@ import { STOP } from '../llm/qwen.ts';
 import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
 import { buildPrompt, tidy } from '../story/prompt.ts';
+import { createFromInput } from '../story/create.ts';
 import type { GenEvent, NewStoryInput, Pov, StoryPatch } from '../../shared/types.ts';
 
 // The story currently being written, so it can be stopped.
@@ -26,21 +27,23 @@ export async function storyRoutes(app: FastifyInstance) {
 
   app.get('/api/stories', () => repo.listStories());
 
-  app.post<{ Body: Partial<NewStoryInput> }>('/api/stories', (req, reply) => {
+  app.post<{ Body: Partial<NewStoryInput> }>('/api/stories', async (req, reply) => {
     const b = req.body ?? {};
     const title = b.title?.trim();
     if (!title) return reply.code(400).send({ error: '给故事起个名字' });
+    const characterIds = (b.characterIds ?? []).map(Number).filter(Boolean).slice(0, 3);
+    if (characterIds.length === 0) return reply.code(400).send({ error: '至少选一个出场角色' });
     const pov: Pov = b.pov === 'first' || b.pov === 'third' ? b.pov : 'second';
-    const id = repo.createStory({
+    const id = await createFromInput({
       title,
-      background: b.background?.trim() ?? '',
-      style: b.style?.trim() ?? '',
+      background: b.background ?? '',
+      protagonistId: Number(b.protagonistId) || null,
+      protagonist: b.protagonist ?? '',
+      characterIds,
+      styleTags: (b.styleTags ?? []).filter((k) => typeof k === 'string'),
+      style: b.style ?? '',
       pov,
-      protagonist: b.protagonist?.trim() ?? '',
-      opening: b.opening?.trim() ?? '',
-      characters: (b.characters ?? [])
-        .map((c) => ({ name: c.name?.trim() ?? '', card: c.card?.trim() ?? '' }))
-        .filter((c) => c.name),
+      opening: b.opening ?? '',
     });
     return { id };
   });
@@ -103,7 +106,8 @@ export async function storyRoutes(app: FastifyInstance) {
       Connection: 'keep-alive',
     });
     const send = (e: GenEvent) => reply.raw.write(`data: ${JSON.stringify(e)}\n\n`);
-    req.raw.on('close', () => {
+    // The response closing before we end it means the reader went away.
+    reply.raw.on('close', () => {
       if (running === job && !reply.raw.writableEnded) {
         job.stopped = true;
         kobold.abort();

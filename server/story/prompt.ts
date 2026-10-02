@@ -1,5 +1,6 @@
 import { chatml, type Turn } from '../llm/qwen.ts';
 import type { Pov, StoryDetail } from '../../shared/types.ts';
+import { styleInstructions } from '../../shared/styles.ts';
 
 const POV: Record<Pov, string> = {
   second: '用第二人称叙述主角（"你"），其他角色用名字或第三人称。',
@@ -27,7 +28,7 @@ export function buildPrompt(story: StoryDetail): string {
   const chapter = story.chapters[story.chapters.length - 1];
   const sections = [
     rules(story.pov),
-    story.style && `## 写作风格\n${story.style}`,
+    `## 写作风格\n${styleInstructions(story.styleTags, story.style)}`,
     story.background && `## 故事背景\n${story.background}`,
     story.protagonist && `## 主角\n${story.protagonist}`,
     cast && `## 角色\n${cast}`,

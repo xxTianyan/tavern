@@ -1,0 +1,64 @@
+import type { Pov } from '../../../shared/types.ts';
+
+// The new-story form, kept in session storage so leaving to create a character doesn't lose it.
+export interface StoryDraft {
+  step: number;
+  title: string;
+  background: string;
+  protagonistId: number | null;
+  protagonist: string;
+  characterIds: number[];
+  styleTags: string[];
+  style: string;
+  pov: Pov;
+  opening: string;
+}
+
+const KEY = 'yimeng.storyDraft';
+
+function blank(): StoryDraft {
+  return {
+    step: 1,
+    title: '',
+    background: '',
+    protagonistId: null,
+    protagonist: '',
+    characterIds: [],
+    styleTags: [],
+    style: '',
+    pov: 'second',
+    opening: '',
+  };
+}
+
+function load(): StoryDraft {
+  try {
+    const raw = sessionStorage.getItem(KEY);
+    if (raw) return { ...blank(), ...JSON.parse(raw) };
+  } catch {
+    // Storage unavailable: start fresh.
+  }
+  return blank();
+}
+
+export const storyDraft = $state<{ value: StoryDraft }>({ value: load() });
+
+export function saveStoryDraft(): void {
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(storyDraft.value));
+  } catch {
+    // Not critical.
+  }
+}
+
+export function resetStoryDraft(): void {
+  storyDraft.value = blank();
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Not critical.
+  }
+}
+
+// Set right after a story is created, so its page writes the opening on arrival.
+export const autostart = { storyId: 0 };

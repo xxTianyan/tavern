@@ -96,7 +96,9 @@
   }
 
   function backToList() {
-    go(kind === 'persona' ? '/characters/persona' : '/characters');
+    const back = draft.returnTo;
+    draft.returnTo = null;
+    go(back ?? (kind === 'persona' ? '/characters/persona' : '/characters'));
   }
 
   async function save(e: SubmitEvent) {
@@ -113,8 +115,8 @@
     error = '';
     const input: CharacterInput = { ...fields, kind, adult, brief, source, avatar: newAvatar, card };
     try {
-      if (id) await api.updateCharacter(id, input);
-      else await api.createCharacter(input);
+      const saved = id ? await api.updateCharacter(id, input) : await api.createCharacter(input);
+      if (draft.returnTo) draft.created = saved;
       backToList();
     } catch (err) {
       error = (err as Error).message;

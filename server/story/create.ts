@@ -1,0 +1,87 @@
+// Turns the new-story form into a stored story: snapshots library characters and names chapter one.
+import { getCharacter } from '../characters/repo.ts';
+import { fullText } from '../characters/ai.ts';
+import { withGpu } from '../llm/gpu.ts';
+import { objectGrammar } from '../llm/grammar.ts';
+import { kobold } from '../llm/model.ts';
+import { chatml, STOP } from '../llm/qwen.ts';
+import { styleInstructions } from '../../shared/styles.ts';
+import type { Character, NewStoryInput, Pov, StoryCharacter } from '../../shared/types.ts';
+import { createStory, type StorySeed } from './repo.ts';
+
+// The text the model sees for a character. The full text already lists the age; the brief may not.
+function cardText(c: Character): string {
+  if (!c.brief) return fullText(c);
+  return c.age ? `年龄：${c.age}\n${c.brief}` : c.brief;
+}
+
+function snapshot(c: Character): StoryCharacter {
+  return { templateId: c.id, name: c.name, summary: c.summary, card: cardText(c) };
+}
+
+function protagonistText(input: NewStoryInput, persona: Character | null): string {
+  if (!persona) return input.protagonist.trim();
+  return `名字：${persona.name}\n${cardText(persona)}`;
+}
+
+export function selfName(pov: Pov, persona: Character | null): string {
+  if (pov === 'second') return '你';
+  if (pov === 'first') return '我';
+  return persona?.name ?? '主角';
+}
+
+const CHAPTER_GRAMMAR = objectGrammar([
+  ['name', 'str'],
+  ['time', 'str'],
+  ['place', 'str'],
+]);
+
+// Asks the model for the first chapter's title and where/when it opens.
+async function nameFirstChapter(seed: Omit<StorySeed, 'chapter'>): Promise<{ name: string; time: string; place: string }> {
+  const prompt = chatml([
+    {
+      role: 'system',
+      content: `你为中文互动小说拟定第一章的标题和开场的时间、地点。
+要求：
+- name：章节名，2 到 6 个字，有画面感，不要带"第一章"。
+- time：开场的时间，2 到 6 个字，例如"深夜""初春清晨"。
+- place：开场的地点，2 到 8 个字。
+- 用简体中文，只输出 JSON。`,
+    },
+    {
+      role: 'user',
+      content: `故事：${seed.title}\n背景：${seed.background || '未说明'}\n开场：${seed.opening || '由你决定'}\n写作风格：\n${styleInstructions(seed.styleTags, seed.style)}`,
+    },
+  ]);
+  const text = await withGpu(() =>
+    kobold.generate(prompt, { maxLength: 120, temperature: 0.7, grammar: CHAPTER_GRAMMAR, stop: STOP }),
+  );
+  return JSON.parse(text);
+}
+
+export async function createFromInput(input: NewStoryInput): Promise<number> {
+  const persona = input.protagonistId ? getCharacter(input.protagonistId) : null;
+  const characters = input.characterIds
+    .map((id) => getCharacter(id))
+    .filter((c): c is Character => !!c && c.kind === 'character' && c.adult);
+  const base = {
+    title: input.title.trim(),
+    background: input.background.trim(),
+    style: input.style.trim(),
+    styleTags: input.styleTags,
+    pov: input.pov,
+    protagonistId: persona?.id ?? null,
+    protagonist: protagonistText(input, persona),
+    opening: input.opening.trim(),
+    characters: characters.map(snapshot),
+  };
+  const cast = [selfName(input.pov, persona), ...characters.map((c) => c.name)].join('、');
+  let chapter = { name: '开端', scene: cast };
+  try {
+    const c = await nameFirstChapter(base);
+    chapter = { name: c.name.trim() || '开端', scene: [c.time, c.place, cast].map((s) => s.trim()).filter(Boolean).join(' · ') };
+  } catch (err) {
+    console.warn(`章节名生成失败，使用默认值：${(err as Error).message}`);
+  }
+  return createStory({ ...base, chapter });
+}

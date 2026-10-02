@@ -3,6 +3,7 @@
   import type { ModelStatus, StoryDetail } from '../../../shared/types.ts';
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
+  import { autostart } from '../lib/storyDraft.svelte.ts';
   import Prose from '../components/Prose.svelte';
   import Dock from '../components/Dock.svelte';
   import MoreSheet from '../components/MoreSheet.svelte';
@@ -28,6 +29,11 @@
     }
     await tick();
     restorePosition();
+    // A story that was just created writes its opening straight away.
+    if (autostart.storyId === id && story.beats.length === 0) {
+      autostart.storyId = 0;
+      write('');
+    }
   });
 
   type Position = { beatId: number | null; para: number };
@@ -162,7 +168,7 @@
 </main>
 
 {#if showMore && story}
-  <MoreSheet {story} {status} onclose={() => (showMore = false)} onclear={clear} />
+  <MoreSheet {story} {status} onclose={() => (showMore = false)} onclear={clear} onsaved={(s) => (story = s)} />
 {/if}
 
 <style>

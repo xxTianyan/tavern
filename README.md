@@ -6,7 +6,7 @@
 - 技术方案：[TECH_DESIGN.md](TECH_DESIGN.md)
 - 设计总览：[docs/design-overview.html](docs/design-overview.html)
 
-当前进度：第 3 步完成。故事库、正文保存、回到上次读到的段落；角色库（导入 / 导出 SillyTavern 角色卡、一句话生成候选、手写、我的身份）。
+当前进度：第 4 步完成。故事库、正文保存、回到上次读到的段落；角色库（导入导出酒馆角色卡、一句话生成候选、手写、我的身份）；新建故事五步流程（风格标签、视角、自动生成第一章标题和开场）。
 
 数据保存在运行 Tavern 的那台电脑的 `data/` 目录里：`tavern.db`（SQLite 数据库）和 `avatars/`（角色头像）。这个目录不进 git，备份时复制整个 `data/` 目录即可。
 

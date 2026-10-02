@@ -44,6 +44,12 @@
     pending = 0;
   }
 
+  function back() {
+    const to = draft.returnTo;
+    draft.returnTo = null;
+    go(to ?? (kind === 'persona' ? '/characters/persona' : '/characters'));
+  }
+
   function choose(c: CharacterCandidate) {
     draft.value = {
       ...emptyFields(),
@@ -64,7 +70,7 @@
 
 <main>
   <nav class="bar">
-    <button aria-label="返回" onclick={() => go(kind === 'persona' ? '/characters/persona' : '/characters')}>‹</button>
+    <button aria-label="返回" onclick={back}>‹</button>
     <span>一句话生成{kind === 'persona' ? '身份' : '角色'}</span>
     <span class="spacer"></span>
   </nav>

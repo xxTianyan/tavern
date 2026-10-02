@@ -4,8 +4,8 @@ import type {
   Author,
   Beat,
   Chapter,
-  NewStoryInput,
   Pov,
+  StoryCharacter,
   StoryDetail,
   StoryPatch,
   StorySummary,
@@ -16,7 +16,9 @@ interface StoryRow {
   title: string;
   background: string;
   style: string;
+  style_tags: string;
   pov: Pov;
+  protagonist_id: number | null;
   protagonist: string;
   opening: string;
   cover: string;
@@ -33,7 +35,19 @@ const COVERS = ['#4d5f6e', '#8a4b3c', '#5c6e4f', '#6e5a7a', '#7a6340', '#3f5d78'
 
 const now = () => new Date().toISOString();
 
-
+// Everything needed to create a story; characters are already snapshotted from the library.
+export interface StorySeed {
+  title: string;
+  background: string;
+  style: string;
+  styleTags: string[];
+  pov: Pov;
+  protagonistId: number | null;
+  protagonist: string;
+  opening: string;
+  characters: StoryCharacter[];
+  chapter: { name: string; scene: string };
+}
 function pickCover(): string {
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM stories').get() as { n: number };
   return COVERS[n % COVERS.length];
@@ -69,8 +83,8 @@ export function getStory(id: number): StoryDetail | null {
   const r = storyRow(id);
   if (!r) return null;
   const characters = db
-    .prepare('SELECT name, card FROM story_characters WHERE story_id = ? ORDER BY sort')
-    .all(id) as unknown as StoryDetail['characters'];
+    .prepare('SELECT template_id, name, summary, card FROM story_characters WHERE story_id = ? ORDER BY sort')
+    .all(id) as unknown as { template_id: number | null; name: string; summary: string; card: string }[];
   const chapters = (
     db.prepare('SELECT id, no, name, scene, first_seq FROM chapters WHERE story_id = ? ORDER BY no').all(id) as unknown as {
       id: number;
@@ -88,11 +102,13 @@ export function getStory(id: number): StoryDetail | null {
     title: r.title,
     background: r.background,
     style: r.style,
+    styleTags: JSON.parse(r.style_tags),
     pov: r.pov,
+    protagonistId: r.protagonist_id,
     protagonist: r.protagonist,
     opening: r.opening,
     tags: JSON.parse(r.tags),
-    characters: characters.map((c) => ({ name: c.name, card: c.card })),
+    characters: characters.map((c) => ({ templateId: c.template_id, name: c.name, summary: c.summary, card: c.card })),
     chapters,
     beats: beats.map((b) => ({ id: b.id, seq: b.seq, author: b.author, text: b.text })),
     readBeatId: r.read_beat_id,
@@ -100,20 +116,38 @@ export function getStory(id: number): StoryDetail | null {
   };
 }
 
-export function createStory(input: NewStoryInput): number {
+export function createStory(seed: StorySeed): number {
   return transaction(() => {
     const t = now();
     const { lastInsertRowid } = db
       .prepare(
-        `INSERT INTO stories (title, background, style, pov, protagonist, opening, cover, created_at, active_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO stories (title, background, style, style_tags, pov, protagonist_id, protagonist, opening, cover,
+           created_at, active_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(input.title, input.background, input.style, input.pov, input.protagonist, input.opening, pickCover(), t, t);
+      .run(
+        seed.title,
+        seed.background,
+        seed.style,
+        JSON.stringify(seed.styleTags),
+        seed.pov,
+        seed.protagonistId,
+        seed.protagonist,
+        seed.opening,
+        pickCover(),
+        t,
+        t,
+      );
     const id = Number(lastInsertRowid);
-    const addChar = db.prepare('INSERT INTO story_characters (story_id, name, card, sort) VALUES (?, ?, ?, ?)');
-    input.characters.forEach((c, i) => addChar.run(id, c.name, c.card, i));
-    const cast = ['你', ...input.characters.map((c) => c.name)].join('、');
-    db.prepare('INSERT INTO chapters (story_id, no, name, scene, first_seq) VALUES (?, 1, ?, ?, 1)').run(id, '开端', cast);
+    const addChar = db.prepare(
+      'INSERT INTO story_characters (story_id, template_id, name, summary, card, sort) VALUES (?, ?, ?, ?, ?, ?)',
+    );
+    seed.characters.forEach((c, i) => addChar.run(id, c.templateId, c.name, c.summary, c.card, i));
+    db.prepare('INSERT INTO chapters (story_id, no, name, scene, first_seq) VALUES (?, 1, ?, ?, 1)').run(
+      id,
+      seed.chapter.name,
+      seed.chapter.scene,
+    );
     return id;
   });
 }
@@ -121,11 +155,16 @@ export function createStory(input: NewStoryInput): number {
 export function updateStory(id: number, patch: StoryPatch): boolean {
   const r = storyRow(id);
   if (!r) return false;
-  db.prepare('UPDATE stories SET title = ?, favorite = ?, archived = ?, tags = ? WHERE id = ?').run(
+  db.prepare(
+    'UPDATE stories SET title = ?, favorite = ?, archived = ?, tags = ?, style_tags = ?, style = ?, pov = ? WHERE id = ?',
+  ).run(
     patch.title?.trim() || r.title,
     patch.favorite === undefined ? r.favorite : Number(patch.favorite),
     patch.archived === undefined ? r.archived : Number(patch.archived),
     patch.tags === undefined ? r.tags : JSON.stringify(patch.tags),
+    patch.styleTags === undefined ? r.style_tags : JSON.stringify(patch.styleTags),
+    patch.style === undefined ? r.style : patch.style.trim(),
+    patch.pov ?? r.pov,
     id,
   );
   return true;
@@ -147,15 +186,16 @@ export function copyStory(id: number, opts: { title?: string; uptoSeq?: number; 
     const t = now();
     const { lastInsertRowid } = db
       .prepare(
-        `INSERT INTO stories (title, background, style, pov, protagonist, opening, cover, tags,
+        `INSERT INTO stories (title, background, style, style_tags, pov, protagonist_id, protagonist, opening, cover, tags,
            source_story_id, source_beat_id, created_at, active_at)
-         SELECT ?, background, style, pov, protagonist, opening, ?, tags, id, ?, ?, ? FROM stories WHERE id = ?`,
+         SELECT ?, background, style, style_tags, pov, protagonist_id, protagonist, opening, ?, tags, id, ?, ?, ?
+         FROM stories WHERE id = ?`,
       )
       .run(opts.title ?? `${src.title}（副本）`, pickCover(), opts.sourceBeatId ?? null, t, t, id);
     const newId = Number(lastInsertRowid);
     db.prepare(
-      `INSERT INTO story_characters (story_id, template_id, name, card, sort)
-       SELECT ?, template_id, name, card, sort FROM story_characters WHERE story_id = ?`,
+      `INSERT INTO story_characters (story_id, template_id, name, summary, card, sort)
+       SELECT ?, template_id, name, summary, card, sort FROM story_characters WHERE story_id = ?`,
     ).run(newId, id);
     db.prepare(
       `INSERT INTO chapters (story_id, no, name, scene, first_seq)
@@ -218,16 +258,21 @@ export function seedDemo(): void {
     title: '雾港',
     background:
       '民国风格的虚构港口城市"雾港"。码头、货栈、茶楼与租界交错，情报在黑市里流通。你在寻找三年前失踪的哥哥，线索指向一个叫沈既白的情报商。',
-    style: '文艺、悬疑。克制，留白，注重环境和细节描写，对白简短。',
+    style: '注重环境和细节描写，对白简短。',
+    styleTags: ['literary', 'mystery'],
     pov: 'second',
+    protagonistId: null,
     protagonist: '二十六岁，报馆校对员，外表温和，心思缜密，不擅长说谎。',
     opening: '雨夜，旧港区码头。你按约定来见沈既白，但来晚了一刻钟。',
     characters: [
       {
+        templateId: null,
         name: '沈既白',
+        summary: '雾港码头的情报商',
         card: '三十二岁，男，雾港码头的情报商。话少，冷淡，说话常带半分嘲讽；记仇，也记恩。习惯在栏杆上按灭香烟。知道一些关于你哥哥的事，但不会轻易开口。',
       },
     ],
+    chapter: { name: '雨夜码头', scene: '深夜 · 旧港区 · 你、沈既白' },
   });
   setSetting('seeded', '1');
 }

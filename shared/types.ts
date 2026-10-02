@@ -16,8 +16,11 @@ export interface Chapter {
   firstSeq: number;
 }
 
+// A character as it exists inside one story: a snapshot taken from the library.
 export interface StoryCharacter {
+  templateId: number | null;
   name: string;
+  summary: string;
   card: string;
 }
 
@@ -39,7 +42,9 @@ export interface StoryDetail {
   title: string;
   background: string;
   style: string;
+  styleTags: string[];
   pov: Pov;
+  protagonistId: number | null;
   protagonist: string;
   opening: string;
   tags: string[];
@@ -50,14 +55,17 @@ export interface StoryDetail {
   readPara: number;
 }
 
+// What the new-story flow sends. Characters and the protagonist come from the library.
 export interface NewStoryInput {
   title: string;
   background: string;
+  protagonistId: number | null;
+  protagonist: string;
+  characterIds: number[];
+  styleTags: string[];
   style: string;
   pov: Pov;
-  protagonist: string;
   opening: string;
-  characters: StoryCharacter[];
 }
 
 export interface StoryPatch {
@@ -65,6 +73,9 @@ export interface StoryPatch {
   favorite?: boolean;
   archived?: boolean;
   tags?: string[];
+  styleTags?: string[];
+  style?: string;
+  pov?: Pov;
 }
 
 export interface ModelStatus {

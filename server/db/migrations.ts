@@ -72,4 +72,9 @@ export const migrations: string[] = [
     updated_at TEXT NOT NULL
   );
   `,
+  `
+  ALTER TABLE stories ADD COLUMN style_tags TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE stories ADD COLUMN protagonist_id INTEGER;
+  ALTER TABLE story_characters ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+  `,
 ];
