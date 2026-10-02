@@ -306,7 +306,7 @@
 <main>
   <nav class="bar">
     <button aria-label="返回故事库" onclick={() => go('/')}>‹</button>
-    <span class="title">{story?.title ?? ''}</span>
+    <span class="title">{story ? (story.branchCount > 1 ? `${story.title} · ${story.branchName}` : story.title) : ''}</span>
     <button aria-label="更多" onclick={openMore} disabled={!story}>⋯</button>
   </nav>
 

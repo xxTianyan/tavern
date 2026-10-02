@@ -4,11 +4,14 @@ import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
 import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
-import { buildPrompt, tidy } from '../story/prompt.ts';
+import { buildPrompt, tidy, trimIncomplete } from '../story/prompt.ts';
 import * as memory from '../memory/repo.ts';
 import { memoryStatus, scheduleMemory } from '../memory/worker.ts';
 import { createFromInput } from '../story/create.ts';
 import type { Beat, GenEvent, NewStoryInput, Pov, StoryPatch, StoryState } from '../../shared/types.ts';
+
+// Upper bound for one beat. The prompt asks for at most about 600 characters, which fits well within it.
+const MAX_BEAT_TOKENS = 800;
 
 // The story currently being written, so it can be stopped.
 let running: { stopped: boolean } | null = null;
@@ -62,11 +65,16 @@ export async function storyRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.delete<IdParams>('/api/stories/:id', (req, reply) => {
+  // ?family=1 deletes the story with all of its branches; otherwise just this branch.
+  app.delete<IdParams & { Querystring: { family?: string } }>('/api/stories/:id', (req, reply) => {
     if (running) return reply.code(409).send({ error: '正在生成，请先停止' });
-    if (!repo.deleteStory(Number(req.params.id))) return notFound(reply);
+    const id = Number(req.params.id);
+    const ok = req.query.family ? repo.deleteFamily(id) : repo.deleteStory(id);
+    if (!ok) return notFound(reply);
     return { ok: true };
   });
+
+  app.get<IdParams>('/api/stories/:id/branches', (req) => repo.listBranches(Number(req.params.id)));
 
   app.post<IdParams>('/api/stories/:id/copy', (req, reply) => {
     const id = repo.copyStory(Number(req.params.id));
@@ -147,7 +155,7 @@ export async function storyRoutes(app: FastifyInstance) {
           { state: memory.latestState(storyId, before)?.state ?? null, synopsis: synopsis.text, synopsisUpto: synopsis.upto },
           { beforeSeq: opts.rewrite?.seq, extend: opts.extend },
         );
-        for await (const chunk of kobold.stream(prompt, { maxLength: 500, stop: STOP })) {
+        for await (const chunk of kobold.stream(prompt, { maxLength: MAX_BEAT_TOKENS, stop: STOP })) {
           if (chunk.text) {
             text += chunk.text;
             send({ type: 'token', text: chunk.text });
@@ -155,6 +163,9 @@ export async function storyRoutes(app: FastifyInstance) {
           if (chunk.finishReason === 'length') truncated = true;
         }
       });
+      // Like SillyTavern's "trim incomplete sentences": a beat cut off by the length limit ends at
+      // its last full sentence.
+      if (truncated) text = trimIncomplete(text);
       save(text, job.stopped, truncated && !job.stopped);
     } catch (err) {
       // Keep whatever was written before the failure.

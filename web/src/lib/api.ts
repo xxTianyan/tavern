@@ -1,5 +1,6 @@
 import type {
   Beat,
+  BranchInfo,
   Chapter,
   StoryMemory,
   StoryState,
@@ -36,7 +37,10 @@ export const listStories = () => json<StorySummary[]>('/api/stories');
 export const getStory = (id: number) => json<StoryDetail>(`/api/stories/${id}`);
 export const createStory = (input: NewStoryInput) => json<{ id: number }>('/api/stories', send('POST', input));
 export const updateStory = (id: number, patch: StoryPatch) => json(`/api/stories/${id}`, send('PATCH', patch));
-export const deleteStory = (id: number) => json(`/api/stories/${id}`, send('DELETE'));
+// Deletes one branch, or with `family` the story and all of its branches.
+export const deleteStory = (id: number, family = false) =>
+  json(`/api/stories/${id}${family ? '?family=1' : ''}`, send('DELETE'));
+export const listBranches = (id: number) => json<BranchInfo[]>(`/api/stories/${id}/branches`);
 export const copyStory = (id: number) => json<{ id: number }>(`/api/stories/${id}/copy`, send('POST'));
 export const clearStory = (id: number) => json(`/api/stories/${id}/clear`, send('POST'));
 export const stopGeneration = () => json('/api/generation/stop', send('POST'));

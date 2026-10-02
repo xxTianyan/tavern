@@ -100,10 +100,13 @@
       <ul class="books">
         {#each visible as s (s.id)}
           <li>
-            <a class="book" href="#/story/{s.id}" use:longpress={() => pick(s)}>
+            <a class="book" href="#/story/{s.openId}" use:longpress={() => pick(s)}>
               <span class="spine" style:background={s.cover}>{s.title.slice(0, 1)}</span>
               <span class="info">
-                <span class="t">{s.title}{#if s.favorite}<span class="star" aria-label="已收藏">★</span>{/if}</span>
+                <span class="t">
+                  {s.title}{#if s.favorite}<span class="star" aria-label="已收藏">★</span>{/if}
+                  {#if s.branchCount > 1}<span class="branches">{s.branchCount} 条分支</span>{/if}
+                </span>
                 <span class="c">{s.chapter} · {when(s.activeAt)}</span>
                 <span class="l">{s.lastLine}</span>
               </span>
@@ -128,22 +131,24 @@
       <h2>{s.title}</h2>
       <p>{s.chapter}</p>
     </div>
-    <button class="row" onclick={() => go(`/story/${s.id}`)}><span>打开</span></button>
+    <button class="row" onclick={() => go(`/story/${s.openId}`)}><span>打开</span></button>
     <button class="row" onclick={() => act(() => api.updateStory(s.id, { favorite: !s.favorite }))}>
       <span>{s.favorite ? '取消收藏' : '收藏'}</span>
     </button>
-    <button class="row" onclick={() => act(() => api.copyStory(s.id))}>
-      <span>复制</span><em>得到一个完全独立的副本</em>
+    <button class="row" onclick={() => act(() => api.copyStory(s.openId))}>
+      <span>复制</span><em>{s.branchCount > 1 ? '复制最近读的分支，成为独立的新故事' : '得到一个完全独立的副本'}</em>
     </button>
     <button class="row" onclick={() => act(() => api.updateStory(s.id, { archived: !s.archived }))}>
       <span>{s.archived ? '取消归档' : '归档'}</span>
     </button>
     {#if confirmDelete}
       <div class="confirm">
-        <p>删除《{s.title}》？正文、记忆和设定都会被删除，无法恢复。</p>
+        <p>
+          删除《{s.title}》{s.branchCount > 1 ? `和它的全部 ${s.branchCount} 条分支` : ''}？正文、记忆和设定都会被删除，无法恢复。
+        </p>
         <div class="buttons">
           <button onclick={() => (confirmDelete = false)}>取消</button>
-          <button class="danger" onclick={() => act(() => api.deleteStory(s.id))}>删除</button>
+          <button class="danger" onclick={() => act(() => api.deleteStory(s.id, true))}>删除</button>
         </div>
       </div>
     {:else}
@@ -256,6 +261,17 @@
     font-family: var(--serif);
     font-size: 17px;
     font-weight: 600;
+  }
+  .branches {
+    margin-left: 8px;
+    padding: 1px 7px;
+    border-radius: 8px;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--accent);
+    background: var(--highlight);
+    vertical-align: 2px;
   }
   .star {
     margin-left: 6px;

@@ -3,6 +3,7 @@ import { chineseNumber } from '../../shared/numerals.ts';
 import { copyMemory, invalidateFrom } from '../memory/repo.ts';
 import type {
   Author,
+  BranchInfo,
   Beat,
   Chapter,
   Pov,
@@ -30,6 +31,9 @@ interface StoryRow {
   read_beat_id: number | null;
   read_para: number;
   active_at: string;
+  root_id: number;
+  branch_name: string;
+  source_beat_id: number | null;
 }
 
 // Spine colors for new books, picked in turn.
@@ -72,26 +76,75 @@ function storyRow(id: number): StoryRow | undefined {
   return db.prepare('SELECT * FROM stories WHERE id = ?').get(id) as StoryRow | undefined;
 }
 
+function chapterLabel(storyId: number): string {
+  const ch = db.prepare('SELECT no, name FROM chapters WHERE story_id = ? ORDER BY no DESC LIMIT 1').get(storyId) as
+    | { no: number; name: string }
+    | undefined;
+  return ch ? `第${chineseNumber(ch.no)}章 · ${ch.name}` : '';
+}
+
+// One entry per story family, showing its most recently read branch.
 export function listStories(): StorySummary[] {
   const rows = db.prepare('SELECT * FROM stories ORDER BY active_at DESC').all() as unknown as StoryRow[];
-  const chapterOf = db.prepare('SELECT no, name FROM chapters WHERE story_id = ? ORDER BY no DESC LIMIT 1');
   const lastAi = db.prepare("SELECT text FROM beats WHERE story_id = ? AND author = 'ai' ORDER BY seq DESC LIMIT 1");
-  return rows.map((r) => {
-    const ch = chapterOf.get(r.id) as { no: number; name: string } | undefined;
-    const last = lastAi.get(r.id) as { text: string } | undefined;
+  const families = new Map<number, StoryRow[]>();
+  for (const r of rows) families.set(r.root_id, [...(families.get(r.root_id) ?? []), r]);
+  return [...families.values()].map((members) => {
+    const latest = members[0];
+    const root = members.find((m) => m.id === m.root_id) ?? latest;
+    const last = lastAi.get(latest.id) as { text: string } | undefined;
     const paragraphs = last?.text.split('\n').filter(Boolean) ?? [];
     return {
-      id: r.id,
-      title: r.title,
-      cover: r.cover,
-      tags: JSON.parse(r.tags),
-      favorite: !!r.favorite,
-      archived: !!r.archived,
-      chapter: ch ? `第${chineseNumber(ch.no)}章 · ${ch.name}` : '',
-      lastLine: paragraphs[paragraphs.length - 1] ?? r.opening,
-      activeAt: r.active_at,
+      id: root.id,
+      openId: latest.id,
+      branchCount: members.length,
+      title: root.title,
+      cover: root.cover,
+      tags: JSON.parse(root.tags),
+      favorite: !!root.favorite,
+      archived: !!root.archived,
+      chapter: chapterLabel(latest.id),
+      lastLine: paragraphs[paragraphs.length - 1] ?? latest.opening,
+      activeAt: latest.active_at,
     };
   });
+}
+
+export function listBranches(id: number): BranchInfo[] {
+  const r = storyRow(id);
+  if (!r) return [];
+  const rows = db
+    .prepare(
+      `SELECT s.id, s.branch_name, s.active_at, (SELECT seq FROM beats WHERE id = s.source_beat_id) AS from_seq,
+         (SELECT COUNT(*) FROM beats WHERE story_id = s.id) AS beats
+       FROM stories s WHERE s.root_id = ? ORDER BY s.id`,
+    )
+    .all(r.root_id) as unknown as { id: number; branch_name: string; active_at: string; from_seq: number | null; beats: number }[];
+  return rows.map((b) => ({
+    id: b.id,
+    name: b.branch_name,
+    fromSeq: b.from_seq,
+    chapter: chapterLabel(b.id),
+    beats: b.beats,
+    activeAt: b.active_at,
+  }));
+}
+
+function familySize(rootId: number): number {
+  return (db.prepare('SELECT COUNT(*) AS n FROM stories WHERE root_id = ?').get(rootId) as { n: number }).n;
+}
+
+// 分支一, 分支二, … skipping names already used in the family.
+function nextBranchName(rootId: number): string {
+  const used = new Set(
+    (db.prepare('SELECT branch_name FROM stories WHERE root_id = ?').all(rootId) as { branch_name: string }[]).map(
+      (r) => r.branch_name,
+    ),
+  );
+  for (let n = 1; ; n++) {
+    const name = `分支${chineseNumber(n)}`;
+    if (!used.has(name)) return name;
+  }
 }
 
 export function getStory(id: number): StoryDetail | null {
@@ -118,6 +171,9 @@ export function getStory(id: number): StoryDetail | null {
     .all(id) as unknown as BeatRow[];
   return {
     id: r.id,
+    rootId: r.root_id,
+    branchName: r.branch_name,
+    branchCount: familySize(r.root_id),
     title: r.title,
     background: r.background,
     style: r.style,
@@ -174,6 +230,7 @@ export function createStory(seed: StorySeed): number {
       seed.chapter.name,
       seed.chapter.scene,
     );
+    db.prepare("UPDATE stories SET root_id = id, branch_name = '主线' WHERE id = ?").run(id);
     return id;
   });
 }
@@ -181,32 +238,58 @@ export function createStory(seed: StorySeed): number {
 export function updateStory(id: number, patch: StoryPatch): boolean {
   const r = storyRow(id);
   if (!r) return false;
-  db.prepare(
-    `UPDATE stories SET title = ?, favorite = ?, archived = ?, tags = ?, style_tags = ?, style = ?, pov = ?,
-       author_note = ? WHERE id = ?`,
-  ).run(
-    patch.title?.trim() || r.title,
-    patch.favorite === undefined ? r.favorite : Number(patch.favorite),
-    patch.archived === undefined ? r.archived : Number(patch.archived),
-    patch.tags === undefined ? r.tags : JSON.stringify(patch.tags),
-    patch.styleTags === undefined ? r.style_tags : JSON.stringify(patch.styleTags),
-    patch.style === undefined ? r.style : patch.style.trim(),
-    patch.pov ?? r.pov,
-    patch.authorNote === undefined ? r.author_note : patch.authorNote.trim(),
-    id,
-  );
+  transaction(() => {
+    // The name, shelf and tags belong to the whole story, across its branches.
+    db.prepare('UPDATE stories SET title = ?, favorite = ?, archived = ?, tags = ? WHERE root_id = ?').run(
+      patch.title?.trim() || r.title,
+      patch.favorite === undefined ? r.favorite : Number(patch.favorite),
+      patch.archived === undefined ? r.archived : Number(patch.archived),
+      patch.tags === undefined ? r.tags : JSON.stringify(patch.tags),
+      r.root_id,
+    );
+    // Writing settings can differ from branch to branch.
+    db.prepare('UPDATE stories SET style_tags = ?, style = ?, pov = ?, author_note = ?, branch_name = ? WHERE id = ?').run(
+      patch.styleTags === undefined ? r.style_tags : JSON.stringify(patch.styleTags),
+      patch.style === undefined ? r.style : patch.style.trim(),
+      patch.pov ?? r.pov,
+      patch.authorNote === undefined ? r.author_note : patch.authorNote.trim(),
+      patch.branchName?.trim() || r.branch_name,
+      id,
+    );
+  });
   return true;
 }
 
+// Deletes one branch. If it was the family's root, the oldest remaining branch takes its place.
 export function deleteStory(id: number): boolean {
-  const result = db.prepare('DELETE FROM stories WHERE id = ?').run(id);
+  const r = storyRow(id);
+  if (!r) return false;
+  transaction(() => {
+    db.prepare('DELETE FROM stories WHERE id = ?').run(id);
+    if (r.root_id === id) {
+      const heir = db.prepare('SELECT id FROM stories WHERE root_id = ? ORDER BY id LIMIT 1').get(id) as
+        | { id: number }
+        | undefined;
+      if (heir) db.prepare('UPDATE stories SET root_id = ? WHERE root_id = ?').run(heir.id, id);
+    }
+  });
   if (getSetting('lastStoryId') === String(id)) setSetting('lastStoryId', '');
-  return result.changes > 0;
+  return true;
 }
 
-// Copies a story as a new, independent one. With uptoSeq, only beats up to that point are kept
-// (used later for branches).
-export function copyStory(id: number, opts: { title?: string; uptoSeq?: number; sourceBeatId?: number } = {}): number | null {
+// Deletes a story with all of its branches.
+export function deleteFamily(id: number): boolean {
+  const r = storyRow(id);
+  if (!r) return false;
+  const ids = (db.prepare('SELECT id FROM stories WHERE root_id = ?').all(r.root_id) as { id: number }[]).map((x) => x.id);
+  db.prepare('DELETE FROM stories WHERE root_id = ?').run(r.root_id);
+  if (ids.map(String).includes(getSetting('lastStoryId') ?? '')) setSetting('lastStoryId', '');
+  return true;
+}
+
+// Copies a story. As a branch it joins the same family and stops at `uptoSeq`; otherwise it starts
+// a family of its own.
+export function copyStory(id: number, opts: { branch?: boolean; uptoSeq?: number; sourceBeatId?: number } = {}): number | null {
   const src = storyRow(id);
   if (!src) return null;
   const upto = opts.uptoSeq ?? Number.MAX_SAFE_INTEGER;
@@ -220,8 +303,19 @@ export function copyStory(id: number, opts: { title?: string; uptoSeq?: number; 
            ?, tags, id, ?, ?, ?
          FROM stories WHERE id = ?`,
       )
-      .run(opts.title ?? `${src.title}（副本）`, pickCover(), opts.sourceBeatId ?? null, t, t, id);
+      .run(opts.branch ? src.title : `${src.title}（副本）`, src.cover, opts.sourceBeatId ?? null, t, t, id);
     const newId = Number(lastInsertRowid);
+    if (opts.branch) {
+      db.prepare('UPDATE stories SET root_id = ?, branch_name = ?, favorite = ?, archived = ? WHERE id = ?').run(
+        src.root_id,
+        nextBranchName(src.root_id),
+        src.favorite,
+        src.archived,
+        newId,
+      );
+    } else {
+      db.prepare("UPDATE stories SET root_id = id, branch_name = '主线', cover = ? WHERE id = ?").run(pickCover(), newId);
+    }
     db.prepare(
       `INSERT INTO story_characters (story_id, template_id, name, summary, card, example, sort)
        SELECT ?, template_id, name, summary, card, example, sort FROM story_characters WHERE story_id = ?`,
@@ -320,7 +414,7 @@ export function branchAt(storyId: number, beatId: number): { id: number; beatId:
   const story = storyRow(storyId);
   const beat = getBeat(storyId, beatId);
   if (!story || !beat) return null;
-  const id = copyStory(storyId, { title: `${story.title}（分支）`, uptoSeq: beat.seq, sourceBeatId: beatId });
+  const id = copyStory(storyId, { branch: true, uptoSeq: beat.seq, sourceBeatId: beatId });
   if (!id) return null;
   const copy = db.prepare('SELECT id FROM beats WHERE story_id = ? AND seq = ?').get(id, beat.seq) as { id: number };
   setReadPosition(id, null, 0);

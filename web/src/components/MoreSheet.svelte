@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { ModelStatus, Pov, StoryDetail, StoryMemory, StoryState } from '../../../shared/types.ts';
+  import type { BranchInfo, ModelStatus, Pov, StoryDetail, StoryMemory, StoryState } from '../../../shared/types.ts';
+  import { go } from '../lib/router.svelte.ts';
   import { chineseNumber } from '../../../shared/numerals.ts';
   import { STYLE_TAGS, styleTag } from '../../../shared/styles.ts';
   import * as api from '../lib/api.ts';
@@ -15,7 +16,7 @@
     onsaved: (story: StoryDetail) => void;
   } = $props();
 
-  type View = 'menu' | 'settings' | 'state' | 'memory';
+  type View = 'menu' | 'settings' | 'state' | 'memory' | 'branches';
   let view = $state<View>('menu');
   let confirming = $state(false);
   let saving = $state(false);
@@ -60,6 +61,7 @@
       note = story.authorNote;
     }
     if (next === 'state') stateDraft = structuredClone($state.snapshot(memory?.state) ?? blankState());
+    if (next === 'branches') loadBranches();
     if (next === 'memory') {
       synopsis = memory?.synopsis ?? '';
       reviews = (memory?.summaries ?? []).map((s) => ({ ...s }));
@@ -128,6 +130,43 @@
     await loadMemory();
   }
 
+  // ----- branches -----
+  let branches = $state<(BranchInfo & { draft: string })[]>([]);
+  let deleting = $state<number | null>(null);
+  async function loadBranches() {
+    branches = (await api.listBranches(story.id)).map((b) => ({ ...b, draft: b.name }));
+  }
+  const saveBranches = () =>
+    run(async () => {
+      for (const b of branches) {
+        const name = b.draft.trim();
+        if (name && name !== b.name) await api.updateStory(b.id, { branchName: name });
+      }
+      const mine = branches.find((b) => b.id === story.id);
+      if (mine && mine.draft.trim()) onsaved({ ...story, branchName: mine.draft.trim() });
+    });
+  async function removeBranch(id: number) {
+    error = '';
+    try {
+      await api.deleteStory(id);
+      deleting = null;
+      if (id === story.id) {
+        const other = branches.find((b) => b.id !== id);
+        onclose();
+        go(other ? `/story/${other.id}` : '/', true);
+        return;
+      }
+      await loadBranches();
+      onsaved({ ...story, branchCount: branches.length });
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+  function openBranch(id: number) {
+    onclose();
+    if (id !== story.id) go(`/story/${id}`);
+  }
+
   async function retryMemory() {
     await api.retryMemory(story.id);
     if (memory) memory.failed = null;
@@ -152,6 +191,9 @@
     {/if}
     <button class="row" onclick={() => open('settings')}>
       <span>故事设置</span><em>{tagLabels || '未选风格'} · {povLabel[story.pov]}{story.authorNote ? ' · 有作者备注' : ''}</em>
+    </button>
+    <button class="row" onclick={() => open('branches')}>
+      <span>故事分支</span><em>{story.branchCount > 1 ? `${story.branchName} · 共 ${story.branchCount} 条` : '只有主线'}</em>
     </button>
     <div class="row"><span>登场角色</span><em>{story.characters.map((c) => c.name).join('、') || '只有你'}</em></div>
     <div class="row">
@@ -223,6 +265,35 @@
         <button class="add" onclick={() => stateDraft[l.key].push('')}>＋ 添加</button>
       {/each}
     </div>
+  {:else if view === 'branches'}
+    <div class="head">
+      <h2>故事分支</h2>
+      <p>长按任意一段，选"从这里分支"或"另存为新故事"，就会多出一条分支。名字可以直接修改。</p>
+    </div>
+    <div class="panel">
+      {#each branches as b (b.id)}
+        <div class="branch" class:current={b.id === story.id}>
+          <input id="branch-{b.id}" bind:value={b.draft} aria-label="分支名称" />
+          <p class="meta">
+            {b.fromSeq ? `从第 ${b.fromSeq} 段分出` : '最初的故事'} · {b.chapter} · 共 {b.beats} 段{b.id === story.id ? ' · 正在读' : ''}
+          </p>
+          {#if deleting === b.id}
+            <div class="confirm">
+              <p>删除"{b.name}"？这条分支的正文和记忆会被删除，其他分支不受影响。</p>
+              <div class="buttons">
+                <button onclick={() => (deleting = null)}>取消</button>
+                <button class="danger" onclick={() => removeBranch(b.id)}>删除</button>
+              </div>
+            </div>
+          {:else}
+            <div class="branch-actions">
+              {#if b.id !== story.id}<button onclick={() => openBranch(b.id)}>切换到这条</button>{/if}
+              {#if branches.length > 1}<button class="danger" onclick={() => (deleting = b.id)}>删除</button>{/if}
+            </div>
+          {/if}
+        </div>
+      {/each}
+    </div>
   {:else}
     <div class="head">
       <h2>前情提要</h2>
@@ -256,7 +327,13 @@
       <button
         class="save"
         disabled={saving}
-        onclick={view === 'settings' ? saveSettings : view === 'state' ? saveStateDraft : saveMemoryDraft}
+        onclick={view === 'settings'
+          ? saveSettings
+          : view === 'state'
+            ? saveStateDraft
+            : view === 'branches'
+              ? saveBranches
+              : saveMemoryDraft}
       >
         {saving ? '正在保存……' : '保存'}
       </button>
@@ -346,6 +423,38 @@
     font-size: 13px;
     color: var(--accent);
     padding: 2px 0 6px;
+  }
+  .branch {
+    display: grid;
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+  .branch.current {
+    border-color: var(--accent);
+  }
+  .branch input {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    font: 600 16px/1.6 var(--serif);
+  }
+  .meta {
+    margin: 0;
+    font-size: 12px;
+    color: var(--mute);
+  }
+  .branch-actions {
+    display: flex;
+    gap: 16px;
+    font-size: 13px;
+  }
+  .branch-actions button {
+    color: var(--accent);
+  }
+  .branch-actions .danger {
+    color: var(--danger);
   }
   .review {
     display: grid;

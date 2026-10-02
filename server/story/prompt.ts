@@ -27,7 +27,7 @@ function rules(pov: Pov): string {
 
 写作规则：
 - ${POV[pov]}
-- 每次只写一个叙事节拍：1～4 个自然段，完成一个动作、一轮对话或一个小事件，在自然的停顿处结束。
+- 每次只写一个叙事节拍：1～4 个自然段，不超过 600 字，完成一个动作、一轮对话或一个小事件，在自然的停顿处结束。
 - 你负责旁白、环境和所有配角。不要替主角做重大决定，也不要替主角说关键台词；需要主角选择时，停在那里。
 - 读者的输入是主角的行动或对白，接着它往下写，不要复述。读者可能用任何人称输入，续写时统一成上面的视角。
 - 用简体中文叙述，语言风格和前文保持一致。只有故事需要时（例如外国角色的一句原话、特定的术语），才少量使用其他语言。
@@ -149,6 +149,15 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
   if (note) turns.splice(turns.length - 1, 0, { role: 'system', content: note });
 
   return chatml(turns, opts.extend ? opts.extend.text : '');
+}
+
+// Cuts text back to its last complete sentence, unless that would lose most of it.
+export function trimIncomplete(text: string): string {
+  const ends = [...text.matchAll(/[。！？!?…][”’」』）)]*/g)];
+  const last = ends[ends.length - 1];
+  if (!last) return text;
+  const cut = last.index! + last[0].length;
+  return cut >= text.length * 0.6 ? text.slice(0, cut) : text;
 }
 
 // Normalizes model output into clean paragraphs.

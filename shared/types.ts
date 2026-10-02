@@ -29,9 +29,13 @@ export interface StoryCharacter {
   example: string;
 }
 
-// One book on the library shelf.
+// One book on the library shelf: a story with all its branches.
 export interface StorySummary {
+  // The family's root story.
   id: number;
+  // The branch to open: the one read most recently.
+  openId: number;
+  branchCount: number;
   title: string;
   cover: string;
   tags: string[];
@@ -44,6 +48,9 @@ export interface StorySummary {
 
 export interface StoryDetail {
   id: number;
+  rootId: number;
+  branchName: string;
+  branchCount: number;
   title: string;
   background: string;
   style: string;
@@ -83,6 +90,17 @@ export interface StoryPatch {
   style?: string;
   pov?: Pov;
   authorNote?: string;
+  branchName?: string;
+}
+
+export interface BranchInfo {
+  id: number;
+  name: string;
+  // Where it split off, as a beat position in its source (null for the main line).
+  fromSeq: number | null;
+  chapter: string;
+  beats: number;
+  activeAt: string;
 }
 
 export interface ModelStatus {

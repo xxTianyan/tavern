@@ -113,4 +113,23 @@ export const migrations: string[] = [
   ALTER TABLE stories ADD COLUMN author_note TEXT NOT NULL DEFAULT '';
   ALTER TABLE story_characters ADD COLUMN example TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- Branches of one story form a family under its root; each has a name of its own.
+  ALTER TABLE stories ADD COLUMN root_id INTEGER;
+  ALTER TABLE stories ADD COLUMN branch_name TEXT NOT NULL DEFAULT '';
+  WITH RECURSIVE chain(id, root) AS (
+    SELECT id, id FROM stories
+    WHERE source_story_id IS NULL OR source_story_id NOT IN (SELECT id FROM stories)
+    UNION ALL
+    SELECT s.id, c.root FROM stories s JOIN chain c ON s.source_story_id = c.id
+  )
+  UPDATE stories SET root_id = (SELECT root FROM chain WHERE chain.id = stories.id);
+  UPDATE stories SET root_id = id WHERE root_id IS NULL;
+  UPDATE stories SET branch_name = CASE
+    WHEN id = root_id THEN '主线'
+    ELSE '分支' || substr('一二三四五六七八九十', (
+      SELECT COUNT(*) FROM stories s2 WHERE s2.root_id = stories.root_id AND s2.id <> s2.root_id AND s2.id <= stories.id
+    ), 1)
+  END;
+  `,
 ];
