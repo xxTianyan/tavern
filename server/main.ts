@@ -1,4 +1,5 @@
 import { existsSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { dataDir, rootDir } from './config.ts';
@@ -34,4 +35,12 @@ await app.listen({ host: '0.0.0.0', port: config.port });
 // windows/update.bat and stop.bat stop the server through this.
 writeFileSync(dataDir + 'server.pid', String(process.pid));
 console.log(`一梦已启动：http://localhost:${config.port}`);
+// Where phones on the home network can reach it.
+for (const nets of Object.values(networkInterfaces())) {
+  for (const n of nets ?? []) {
+    if (n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.')) {
+      console.log(`手机打开：http://${n.address}:${config.port}`);
+    }
+  }
+}
 console.log(`模型服务：${config.koboldUrl}`);

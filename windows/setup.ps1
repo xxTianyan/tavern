@@ -1,7 +1,7 @@
 ﻿# 一梦 first-time setup on Windows. Run from the repository folder:
 #   powershell -ExecutionPolicy Bypass -File windows\setup.ps1
-# Installs packages, builds the app, opens the port in the firewall, and starts Tavern now and at
-# every logon (no console window).
+# Installs packages, builds the app and opens the port in the firewall. Tavern itself is started by
+# hand with windows\start.bat.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -47,29 +47,31 @@ Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue | Remov
 New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -Profile Any | Out-Null
 Write-Host "已在防火墙放行端口 $port"
 
-# Start at logon, without a window.
+# Started by hand only: remove the logon task an earlier version of this script created, and stop
+# the copy it was running in the background.
 $taskName = 'Yimeng (Tavern)'
-$user = "$env:USERDOMAIN\$env:USERNAME"
-$action = New-ScheduledTaskAction -Execute 'wscript.exe' -Argument "`"$root\windows\start-hidden.vbs`"" -WorkingDirectory $root
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -User $user -RunLevel Limited -Force | Out-Null
-Write-Host '已设置开机登录后自动启动'
-
-# Start now (restart if already running).
-if (Test-Path "$root\data\server.pid") {
-  $old = Get-Content "$root\data\server.pid"
-  Stop-Process -Id $old -Force -ErrorAction SilentlyContinue
+if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue) {
+  Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
+  Write-Host '已取消开机自动启动'
 }
-$running = Get-CimInstance Win32_Process -Filter "Name = 'cmd.exe'" | Where-Object { $_.CommandLine -like '*windows\start.bat*' }
-if (-not $running) { Start-ScheduledTask -TaskName $taskName }
-Start-Sleep -Seconds 3
+$hidden = Get-CimInstance Win32_Process -Filter "Name = 'cmd.exe'" | Where-Object { $_.CommandLine -like '*windows\start.bat*' }
+if ($hidden) {
+  New-Item -ItemType File -Force -Path "$root\data\stop" | Out-Null
+  if (Test-Path "$root\data\server.pid") {
+    Get-Process -Id (Get-Content "$root\data\server.pid") -ErrorAction SilentlyContinue |
+      Where-Object { $_.ProcessName -eq 'node' } | Stop-Process -Force
+  }
+  $hidden | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  Remove-Item "$root\data\stop" -ErrorAction SilentlyContinue
+  Write-Host '已停止后台运行的一梦'
+}
 
 $ips = Get-NetIPAddress -AddressFamily IPv4 |
   Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' -and $_.PrefixOrigin -ne 'WellKnown' } |
   Select-Object -ExpandProperty IPAddress
 Write-Host ''
-Write-Host '安装完成。用 iPhone 的 Safari 打开：' -ForegroundColor Green
+Write-Host '安装完成。' -ForegroundColor Green
+Write-Host '使用时：先打开 KoboldCpp（端口 5001），再双击 windows\start.bat 启动一梦；关掉那个窗口就停止。'
+Write-Host '启动后用 iPhone 的 Safari 打开：'
 foreach ($ip in $ips) { Write-Host "  http://${ip}:$port" -ForegroundColor Green }
 Write-Host '第一次打开时设置访问密码，然后点"分享 → 添加到主屏幕"。'
-Write-Host '记得让 KoboldCpp 也在这台电脑上运行（端口 5001）。'

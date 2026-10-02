@@ -209,8 +209,9 @@ KoboldCpp 会复用和上一次请求相同的提示词前缀，以减少重复�
 ## 10. 开发和部署
 
 - 开发：在 Mac 上运行 `npm run dev`，前端热更新；`data/config.json` 中的 `koboldUrl` 填 Windows 的局域网 IP。
-- 部署：Windows 上运行 `windows\setup.ps1`（安装依赖、打包、生成 `config.json`、防火墙放行端口、登录时自动启动的计划任务并立即启动）。计划任务通过 `start-hidden.vbs` 无窗口运行 `start.bat`；`start.bat` 循环运行服务端，退出后 3 秒重启，日志写到 `data\server.log`。
-- 更新：`windows\update.bat` 拉取代码、安装依赖、打包，然后按 `data\server.pid` 结束服务端，由 `start.bat` 用新代码重启；手机回到前台时自动刷新。`stop.bat` 先放一个 `data\stop` 标记再结束服务端，`start.bat` 看到标记就不再重启。
+- 部署：Windows 上运行 `windows\setup.ps1`（安装依赖、打包、生成 `config.json`、防火墙放行端口）。用户要求全部手动控制，不设开机自启；旧版脚本建的计划任务和后台进程，再运行一次 `setup.ps1` 会清掉。
+- 运行：双击 `start.bat`，在有标题的窗口里运行服务端，输出直接显示在窗口里（启动时列出手机可用的局域网地址）。关窗口即停止；服务端自己退出时（崩溃或被 `update.bat` 结束）3 秒后重启。
+- 更新：`windows\update.bat` 拉取代码、安装依赖、打包，然后按 `data\server.pid` 结束服务端（只结束 `node.exe`，以防 PID 已被别的程序复用），由 `start.bat` 用新代码重启；手机回到前台时自动刷新。`stop.bat` 先放一个 `data\stop` 标记再结束服务端，`start.bat` 看到标记就不再重启。
 - Windows 脚本在 `.gitattributes` 中固定为 CRLF 换行（批处理标签在 LF 下可能失效）；`setup.ps1` 带 UTF-8 BOM，否则 Windows PowerShell 5.1 会读错中文。
 
 ## 11. 开发顺序

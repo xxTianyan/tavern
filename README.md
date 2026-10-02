@@ -54,16 +54,16 @@ npm run dev
    powershell -ExecutionPolicy Bypass -File windows\setup.ps1
    ```
 
-   它会安装依赖、打包前端、创建 `data\config.json`（模型地址 `http://127.0.0.1:5001`）、放行端口 8000、设置登录后自动在后台启动，并立即启动。最后显示手机要打开的地址。
+   它会安装依赖、打包前端、创建 `data\config.json`（模型地址 `http://127.0.0.1:5001`）、放行端口 8000。最后显示手机要打开的地址。
 
-4. iPhone 用 Safari 打开那个地址（例如 `http://192.168.0.104:8000`），第一次打开时设置访问密码，然后点"分享 → 添加到主屏幕"。
-5. 把 Mac 上的数据搬过来：在 Mac 的"设置"页下载完整备份，在 iPhone 或 Windows 上打开一梦的"设置"页，选"从备份文件恢复"。
+4. 打开 KoboldCpp，再双击 `windows\start.bat` 启动一梦。窗口开着就在运行，关掉窗口就停止。窗口里也会显示手机要打开的地址。
+5. iPhone 用 Safari 打开那个地址（例如 `http://192.168.0.104:8000`），第一次打开时设置访问密码，然后点"分享 → 添加到主屏幕"。
+6. 把 Mac 上的数据搬过来：在 Mac 的"设置"页下载完整备份，在 Windows 上打开 `http://localhost:8000`，在"设置"页选"从备份文件恢复"。
 
-KoboldCpp 需要另外启动（也可以放进"启动"文件夹）。
+一梦和 KoboldCpp 都不会自动启动，用的时候手动打开。
 
 ### 日常维护
 
-- 更新到新版本：双击 `windows\update.bat`。手机回到一梦时会自动刷新。
-- 停止：双击 `windows\stop.bat`。重新启动：双击 `windows\start.bat`，或者注销后重新登录。
-- 运行日志：`data\server.log`。
+- 更新到新版本：双击 `windows\update.bat`。一梦正在运行的话会自动换成新版本，手机回到一梦时会自动刷新。
+- 停止：关掉 `start.bat` 的窗口（或者双击 `windows\stop.bat`）。
 - 忘记访问密码：在这台电脑上运行 `npm run reset-password`，再用手机重新设置。这台电脑自己打开一梦（`http://localhost:8000`）不需要密码。
