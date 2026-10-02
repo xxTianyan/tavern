@@ -5,7 +5,8 @@ import {
   normalizeCard,
   readCardFromPng,
 } from '../../../shared/stcard.ts';
-import type { CharacterInput, CharacterKind } from '../../../shared/types.ts';
+import type { CharacterInput, CharacterKind, WorldEntryInput } from '../../../shared/types.ts';
+import { parseWorldBook } from '../../../shared/worldbook.ts';
 
 // Reads a SillyTavern card (PNG or JSON) into an unsaved character.
 export async function readCardFile(file: File, kind: CharacterKind): Promise<CharacterInput> {
@@ -22,6 +23,27 @@ export async function readCardFile(file: File, kind: CharacterKind): Promise<Cha
   }
   const card = normalizeCard(json);
   return { ...cardToFields(card), kind, adult: false, source: 'import', card };
+}
+
+// Reads a SillyTavern world book (.json), or the one inside a character card (.png or .json).
+export async function readWorldBookFile(file: File): Promise<{ name: string; entries: WorldEntryInput[] }> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const fallback = file.name.replace(/\.[^.]+$/, '');
+  if (isPng(bytes)) return parseWorldBook(readCardFromPng(bytes), fallback);
+  let json: unknown;
+  try {
+    json = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw new Error('只支持世界书文件（.json）或带世界书的角色卡（.png、.json）');
+  }
+  const book = parseWorldBook(json, fallback);
+  return { ...book, entries: book.entries.map((e) => ({ ...e, source: e.source || book.name })) };
+}
+
+// Whether an entry still has foreign text (regular-expression keywords aside).
+export function hasForeignText(e: WorldEntryInput): boolean {
+  const plain = [...e.keys, ...e.secondaryKeys].filter((k) => !/^\/.+\/[a-z]*$/s.test(k));
+  return [e.title, e.content, ...plain].some((t) => /[A-Za-z]/.test(t.replace(/\{\{(char|user)\}\}/gi, '')));
 }
 
 // Turns any picture into a square-ish PNG (max 768 px) for use as an avatar.

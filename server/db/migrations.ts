@@ -132,4 +132,26 @@ export const migrations: string[] = [
     ), 1)
   END;
   `,
+  `
+  -- World info (SillyTavern's lorebook), one copy per story branch. Fields SillyTavern has but we
+  -- don't use stay in "extra" so they survive export.
+  CREATE TABLE world_entries (
+    id INTEGER PRIMARY KEY,
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT '',
+    keys TEXT NOT NULL DEFAULT '[]',
+    secondary_keys TEXT NOT NULL DEFAULT '[]',
+    logic TEXT NOT NULL DEFAULT 'and_any',
+    content TEXT NOT NULL DEFAULT '',
+    constant INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    case_sensitive INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 100,
+    source TEXT NOT NULL DEFAULT '',
+    extra TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX world_entries_story ON world_entries(story_id);
+  ALTER TABLE stories ADD COLUMN world_settings TEXT NOT NULL DEFAULT '{}';
+  `,
 ];

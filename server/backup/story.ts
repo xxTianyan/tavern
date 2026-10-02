@@ -4,6 +4,7 @@ import { db, transaction } from '../db/index.ts';
 import { chineseNumber } from '../../shared/numerals.ts';
 import { beatText } from '../story/prompt.ts';
 import { getStory, pickCover } from '../story/repo.ts';
+import { addEntries, cleanEntry, cleanSettings, getSettings, listEntries, saveSettings } from '../world/repo.ts';
 import type { Author, Pov, StoryFile, StoryFileBranch, StoryState } from '../../shared/types.ts';
 
 interface Row {
@@ -77,6 +78,7 @@ function branchOf(r: Row, from: StoryFileBranch['from']): StoryFileBranch {
     })),
     summaries: summaries.map((s) => ({ ...s })),
     read: read ? { seq: read.seq, para: r.read_para } : null,
+    world: { entries: listEntries(r.id).map(({ id: _, ...e }) => e), settings: getSettings(r.id) },
   };
 }
 
@@ -183,6 +185,10 @@ function clean(input: unknown): StoryFile {
         }))
         .filter((s) => s.fromSeq >= 0 && s.toSeq >= 0),
       read,
+      world: {
+        entries: (Array.isArray(b.world?.entries) ? b.world.entries : []).map(cleanEntry),
+        settings: cleanSettings(b.world?.settings ?? {}),
+      },
     };
   });
   return {
@@ -253,6 +259,10 @@ export function importStory(input: unknown): number {
       }
       beatIds.push(map);
       for (const s of b.summaries) addSummary.run(id, s.kind, s.fromSeq, s.toSeq, s.text, t);
+      if (b.world) {
+        addEntries(id, b.world.entries);
+        saveSettings(id, b.world.settings);
+      }
       const read = b.read ? map.get(b.read.seq) : undefined;
       if (read) db.prepare('UPDATE stories SET read_beat_id = ?, read_para = ? WHERE id = ?').run(read, b.read!.para, id);
     });

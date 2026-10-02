@@ -6,7 +6,7 @@
 - 技术方案：[TECH_DESIGN.md](TECH_DESIGN.md)
 - 设计总览：[docs/design-overview.html](docs/design-overview.html)
 
-当前进度：第 8 步完成。可以部署到 Windows，用访问密码保护，iPhone 添加到主屏幕后全屏使用。
+当前进度：第 9 步完成，加入了世界书（兼容 SillyTavern）。可以部署到 Windows，用访问密码保护，iPhone 添加到主屏幕后全屏使用。
 
 数据保存在运行 Tavern 的那台电脑的 `data/` 目录里：`tavern.db`（SQLite 数据库）、`avatars/`（角色头像）、`backups/`（每日自动备份）、`auth.json`（访问密码）和 `config.json`（本机设置）。这个目录不进 git。在"设置"页可以下载完整备份和恢复。
 

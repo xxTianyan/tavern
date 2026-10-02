@@ -79,6 +79,8 @@ export interface NewStoryInput {
   style: string;
   pov: Pov;
   opening: string;
+  // A world book imported while creating the story.
+  world?: WorldEntryInput[];
 }
 
 export interface StoryPatch {
@@ -243,6 +245,8 @@ export interface StoryFileBranch {
   }[];
   summaries: { kind: 'synopsis' | 'chapter'; fromSeq: number; toSeq: number; text: string }[];
   read: { seq: number; para: number } | null;
+  // Missing in files from before the world book.
+  world?: { entries: WorldEntryInput[]; settings: WorldSettings };
 }
 
 export interface BackupInfo {
@@ -250,4 +254,49 @@ export interface BackupInfo {
   kind: 'auto' | 'before-restore';
   at: string;
   size: number;
+}
+
+// ---------- world book ----------
+
+// How secondary keywords combine with the primary ones (SillyTavern's selectiveLogic).
+export type WorldLogic = 'and_any' | 'and_all' | 'not_any' | 'not_all';
+
+export interface WorldEntryInput {
+  title: string;
+  // Any one of these in the recent text activates the entry. "/…/flags" is a regular expression.
+  keys: string[];
+  secondaryKeys: string[];
+  logic: WorldLogic;
+  content: string;
+  // Always included, keywords or not.
+  constant: boolean;
+  enabled: boolean;
+  caseSensitive: boolean;
+  // Higher goes later in the prompt and wins when the budget is tight.
+  order: number;
+  // Where it came from: '' when written here, else the imported book's or character's name.
+  source: string;
+  // SillyTavern fields we keep for export only.
+  extra?: Record<string, unknown>;
+}
+
+export interface WorldEntry extends WorldEntryInput {
+  id: number;
+}
+
+export interface WorldSettings {
+  // How many recent beats are searched for keywords.
+  scanDepth: number;
+  // Token budget for all entries together.
+  budget: number;
+  // Activated entries' text can activate further entries.
+  recursive: boolean;
+}
+
+export interface WorldBook {
+  entries: WorldEntry[];
+  settings: WorldSettings;
+  // Entries used for the most recent beat (since the server started).
+  lastUsed: number[];
+  translating: { done: number; total: number; failed: number } | null;
 }

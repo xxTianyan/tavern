@@ -4,7 +4,9 @@ import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
 import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
-import { buildPrompt, tidy, trimIncomplete } from '../story/prompt.ts';
+import { buildPrompt, tidy, trimIncomplete, worldScanText } from '../story/prompt.ts';
+import * as world from '../world/repo.ts';
+import { activate, lastUsed } from '../world/scan.ts';
 import * as memory from '../memory/repo.ts';
 import { memoryStatus, scheduleMemory } from '../memory/worker.ts';
 import { createFromInput } from '../story/create.ts';
@@ -49,6 +51,7 @@ export async function storyRoutes(app: FastifyInstance) {
       style: b.style ?? '',
       pov,
       opening: b.opening ?? '',
+      world: Array.isArray(b.world) ? b.world.slice(0, 2000) : [],
     });
     return { id };
   });
@@ -151,10 +154,20 @@ export async function storyRoutes(app: FastifyInstance) {
         if (job.stopped) return;
         const before = opts.rewrite?.seq ?? (opts.extend ? opts.extend.seq + 1 : undefined);
         const synopsis = memory.latestSynopsis(storyId, before);
+        const story = repo.getStory(storyId)!;
+        const promptOpts = { beforeSeq: opts.rewrite?.seq, extend: opts.extend };
+        const settings = world.getSettings(storyId);
+        const lore = activate(world.listEntries(storyId), settings, worldScanText(story, settings.scanDepth, promptOpts));
+        lastUsed.set(storyId, [...lore.constant, ...lore.triggered].map((e) => e.id));
         const prompt = buildPrompt(
-          repo.getStory(storyId)!,
-          { state: memory.latestState(storyId, before)?.state ?? null, synopsis: synopsis.text, synopsisUpto: synopsis.upto },
-          { beforeSeq: opts.rewrite?.seq, extend: opts.extend },
+          story,
+          {
+            state: memory.latestState(storyId, before)?.state ?? null,
+            synopsis: synopsis.text,
+            synopsisUpto: synopsis.upto,
+            world: lore,
+          },
+          promptOpts,
         );
         for await (const chunk of kobold.stream(prompt, { maxLength: MAX_BEAT_TOKENS, stop: STOP })) {
           if (chunk.text) {

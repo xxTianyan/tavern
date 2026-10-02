@@ -1,6 +1,7 @@
 import { db, transaction } from '../db/index.ts';
 import { chineseNumber } from '../../shared/numerals.ts';
 import { copyMemory, invalidateFrom } from '../memory/repo.ts';
+import { copyWorld } from '../world/repo.ts';
 import type {
   Author,
   BranchInfo,
@@ -329,6 +330,7 @@ export function copyStory(id: number, opts: { branch?: boolean; uptoSeq?: number
        SELECT ?, seq, author, text, created_at FROM beats WHERE story_id = ? AND seq <= ?`,
     ).run(newId, id, upto);
     copyMemory(id, newId, upto);
+    copyWorld(id, newId);
     return newId;
   });
 }

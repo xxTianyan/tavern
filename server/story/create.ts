@@ -1,12 +1,14 @@
 // Turns the new-story form into a stored story: snapshots library characters and names chapter one.
-import { getCharacter } from '../characters/repo.ts';
+import { getCard, getCharacter } from '../characters/repo.ts';
+import { addEntries } from '../world/repo.ts';
+import { parseWorldBook } from '../../shared/worldbook.ts';
 import { fullText } from '../characters/ai.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { objectGrammar } from '../llm/grammar.ts';
 import { kobold } from '../llm/model.ts';
 import { chatml, STOP } from '../llm/qwen.ts';
 import { styleInstructions } from '../../shared/styles.ts';
-import type { Character, NewStoryInput, Pov, StoryCharacter } from '../../shared/types.ts';
+import type { Character, NewStoryInput, Pov, StoryCharacter, WorldEntryInput } from '../../shared/types.ts';
 import { createStory, type StorySeed } from './repo.ts';
 
 // The text the model sees for a character. The full text already lists the age; the brief may not.
@@ -83,5 +85,20 @@ export async function createFromInput(input: NewStoryInput): Promise<number> {
   } catch (err) {
     console.warn(`章节名生成失败，使用默认值：${(err as Error).message}`);
   }
-  return createStory({ ...base, chapter });
+  const id = createStory({ ...base, chapter });
+  addEntries(id, [...(input.world ?? []), ...cardBooks([persona, ...characters])]);
+  return id;
+}
+
+// World books built into the chosen cards come along, as in SillyTavern.
+function cardBooks(cards: (Character | null)[]): WorldEntryInput[] {
+  return cards.flatMap((c) => {
+    const card = c && getCard(c.id);
+    if (!card) return [];
+    try {
+      return parseWorldBook(card, c.name).entries.map((e) => ({ ...e, source: c.name }));
+    } catch {
+      return [];
+    }
+  });
 }

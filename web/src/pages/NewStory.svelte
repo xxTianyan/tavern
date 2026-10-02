@@ -6,7 +6,7 @@
   import { go } from '../lib/router.svelte.ts';
   import { draft } from '../lib/draft.svelte.ts';
   import { autostart, resetStoryDraft, saveStoryDraft, storyDraft } from '../lib/storyDraft.svelte.ts';
-  import { readCardFile } from '../lib/files.ts';
+  import { readCardFile, readWorldBookFile } from '../lib/files.ts';
   import Avatar from '../components/Avatar.svelte';
 
   const STEPS = 5;
@@ -102,6 +102,19 @@
     }
   }
 
+  let worldInput: HTMLInputElement;
+  async function pickWorld(e: Event) {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    worldInput.value = '';
+    if (!file) return;
+    error = '';
+    try {
+      d.world = await readWorldBookFile(file);
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+
   async function create() {
     creating = true;
     error = '';
@@ -116,6 +129,7 @@
         style: d.style,
         pov: d.pov,
         opening: d.opening,
+        world: d.world?.entries ?? [],
       });
       resetStoryDraft();
       autostart.storyId = id;
@@ -151,6 +165,16 @@
         <span>背景</span>
         <textarea id="story-background" bind:value={d.background} rows="6" placeholder="故事发生在哪里，是什么样的世界，主角在追寻什么"></textarea>
       </label>
+      {#if d.world}
+        <div class="world">
+          <span>世界书：{d.world.name || '未命名'} · {d.world.entries.length} 条</span>
+          <button onclick={() => (d.world = null)}>移除</button>
+        </div>
+      {:else}
+        <div class="ghosts"><button onclick={() => worldInput.click()}>＋ 导入世界书（可选）</button></div>
+        <p class="hint">SillyTavern 的世界书，或者带世界书的角色卡。之后也可以在故事的 ⋯ 菜单里添加。</p>
+      {/if}
+      <input bind:this={worldInput} type="file" accept=".json,.png,application/json,image/png" hidden onchange={pickWorld} />
     {:else if d.step === 2}
       <p class="lead">选一个"我的身份"，也可以简单写一句。</p>
       <div class="picks">
@@ -402,6 +426,21 @@
     padding: 10px 4px;
     border: 1px dashed var(--accent-line);
     border-radius: 12px;
+    color: var(--accent);
+    font-size: 13px;
+  }
+  .world {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    font-size: 14px;
+  }
+  .world button {
+    flex: none;
     color: var(--accent);
     font-size: 13px;
   }

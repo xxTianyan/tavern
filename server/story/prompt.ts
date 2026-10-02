@@ -2,13 +2,14 @@
 //
 // Layout follows SillyTavern's lessons: everything stable (rules, style, setting, characters) sits at the
 // top, where KoboldCpp can reuse it between requests; what changes and matters most right now
-// (前情提要, current state, the author's note) goes in a short note just before the last turn, where a
-// small model pays the most attention to it.
+// (world book entries the recent text called up, 前情提要, current state, the author's note) goes in a
+// short note just before the last turn, where a small model pays the most attention to it.
 import { chatml, type Turn } from '../llm/qwen.ts';
 import { estimateTokens } from '../llm/tokens.ts';
 import { styleInstructions } from '../../shared/styles.ts';
 import { chineseNumber } from '../../shared/numerals.ts';
-import type { Beat, Pov, StoryDetail, StoryState } from '../../shared/types.ts';
+import type { Beat, Pov, StoryDetail, StoryState, WorldEntry } from '../../shared/types.ts';
+import type { Activated } from '../world/scan.ts';
 
 // Prompt (without output) stays under this many tokens; the model's context is 32K, but a 9B model
 // writes better with less.
@@ -71,6 +72,8 @@ export interface PromptMemory {
   state: StoryState | null;
   synopsis: string;
   synopsisUpto: number;
+  // World book entries picked for this beat.
+  world?: Activated;
 }
 
 export interface PromptOptions {
@@ -80,6 +83,22 @@ export interface PromptOptions {
   extend?: Beat;
 }
 
+// The beats the prompt continues from: everything before a rewrite, or up to a continued beat.
+function beatsBefore(story: StoryDetail, opts: PromptOptions): Beat[] {
+  const before = opts.extend ? opts.extend.seq + 1 : (opts.beforeSeq ?? Infinity);
+  return story.beats.filter((b) => b.seq < before && b.id !== opts.extend?.id);
+}
+
+// The recent text searched for world book keywords: the last `depth` beats, including a beat being
+// continued (SillyTavern's scan depth).
+export function worldScanText(story: StoryDetail, depth: number, opts: PromptOptions = {}): string {
+  const beats = [...beatsBefore(story, opts), ...(opts.extend ? [opts.extend] : [])];
+  return beats
+    .slice(-depth)
+    .map((b) => b.text)
+    .join('\n');
+}
+
 export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: PromptOptions = {}): string {
   const user = selfName(story);
   const firstChar = story.characters[0]?.name ?? '';
@@ -87,10 +106,12 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
 
   const chapter = story.chapters[story.chapters.length - 1];
   const cast = story.characters.map((c) => `【${c.name}】${macros(c.card, c.name, user)}`).join('\n');
+  const lore = (entries: WorldEntry[] = []) => entries.map((e) => m(e.content.trim())).join('\n\n');
   const head = [
     rules(story.pov),
     `## 写作风格\n${styleInstructions(story.styleTags, story.style)}`,
     story.background && `## 故事背景\n${m(story.background)}`,
+    memory.world?.constant.length && `## 世界设定\n${lore(memory.world.constant)}`,
     story.protagonist && `## 主角\n${m(story.protagonist)}`,
     cast && `## 角色\n${cast}`,
     chapter && `## 当前章节\n第${chineseNumber(chapter.no)}章 ${chapter.name}${chapter.scene ? `（${chapter.scene}）` : ''}`,
@@ -103,12 +124,12 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
     .map((c) => `【${c.name}】\n${macros(c.example, c.name, user).replace(/<START>/gi, '').trim()}`)
     .join('\n\n');
 
-  const before = opts.extend ? opts.extend.seq + 1 : (opts.beforeSeq ?? Infinity);
-  const usable = story.beats.filter((b) => b.seq < before && b.id !== opts.extend?.id);
+  const usable = beatsBefore(story, opts);
 
   // Fixed parts first, then as much recent text as fits.
   const noteFor = (omitted: boolean) =>
     [
+      memory.world?.triggered.length && `## 相关设定（按需参考，不必都写进正文）\n${lore(memory.world.triggered)}`,
       omitted && memory.synopsis && `## 前情提要\n${memory.synopsis}`,
       memory.state && `## 当前状态\n${stateNote(memory.state)}`,
       story.authorNote && `## 作者备注（引导剧情用，不要在正文里提到）\n${m(story.authorNote)}`,

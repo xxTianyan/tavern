@@ -27,7 +27,9 @@ export function migrate(target: DatabaseSync): void {
 
 migrate(db);
 
+// Runs `fn` atomically. Nested calls join the transaction already open.
 export function transaction<T>(fn: () => T): T {
+  if (db.isTransaction) return fn();
   db.exec('BEGIN');
   try {
     const result = fn();

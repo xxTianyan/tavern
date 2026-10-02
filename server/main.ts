@@ -8,6 +8,7 @@ import { authRoutes, passwordCheck } from './routes/auth.ts';
 import { storyRoutes } from './routes/stories.ts';
 import { characterRoutes } from './routes/characters.ts';
 import { backupRoutes } from './routes/backup.ts';
+import { worldRoutes } from './routes/world.ts';
 import { startAutoBackup } from './backup/full.ts';
 
 // Imported cards and avatars arrive as base64 inside JSON.
@@ -19,6 +20,7 @@ await app.register(authRoutes);
 await app.register(storyRoutes);
 await app.register(characterRoutes);
 await app.register(backupRoutes);
+await app.register(worldRoutes);
 
 const dist = rootDir + 'dist';
 if (existsSync(dist)) {

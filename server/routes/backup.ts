@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { gpuIdle } from '../llm/gpu.ts';
 import { memoryIdle, resetMemoryStatus } from '../memory/worker.ts';
 import { isWriting } from './stories.ts';
+import { translationIdle } from '../world/ai.ts';
 import { exportStory, importStory, storyText } from '../backup/story.ts';
 import { backupFilename, listBackups, makeBackup, readBackup, restoreBackup } from '../backup/full.ts';
 
@@ -53,7 +54,7 @@ export async function backupRoutes(app: FastifyInstance) {
 
   app.get('/api/backups', () => listBackups());
 
-  const busy = () => isWriting() || !gpuIdle() || !memoryIdle();
+  const busy = () => isWriting() || !gpuIdle() || !memoryIdle() || !translationIdle();
 
   function restore(reply: FastifyReply, archive: Buffer | null) {
     if (!archive) return reply.code(404).send({ error: '找不到这份备份' });

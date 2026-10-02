@@ -8,6 +8,7 @@
   import { saveFromUrl } from '../lib/files.ts';
   import { autosize } from '../lib/autosize.ts';
   import Sheet from './Sheet.svelte';
+  import WorldBook from './WorldBook.svelte';
 
   let { story, status, onclose, onclear, onsaved }: {
     story: StoryDetail;
@@ -17,7 +18,7 @@
     onsaved: (story: StoryDetail) => void;
   } = $props();
 
-  type View = 'menu' | 'settings' | 'state' | 'memory' | 'branches' | 'export';
+  type View = 'menu' | 'settings' | 'state' | 'memory' | 'branches' | 'export' | 'world';
   let view = $state<View>('menu');
   let confirming = $state(false);
   let saving = $state(false);
@@ -202,6 +203,9 @@
     {#if memory?.failed}
       <button class="row warn" onclick={retryMemory}><span>{memory.failed}</span><em>重试</em></button>
     {/if}
+    <button class="row" onclick={() => open('world')}>
+      <span>世界书</span><em>出现关键词时自动提醒 AI 的设定</em>
+    </button>
     <button class="row" onclick={() => open('settings')}>
       <span>故事设置</span><em>{tagLabels || '未选风格'} · {povLabel[story.pov]}{story.authorNote ? ' · 有作者备注' : ''}</em>
     </button>
@@ -310,6 +314,8 @@
         </div>
       {/each}
     </div>
+  {:else if view === 'world'}
+    <WorldBook {story} onback={() => (view = 'menu')} />
   {:else if view === 'export'}
     <div class="head">
       <h2>导出</h2>
@@ -352,7 +358,7 @@
     </div>
   {/if}
 
-  {#if view !== 'menu'}
+  {#if view !== 'menu' && view !== 'world'}
     {#if error}<p class="error">{error}</p>{/if}
     <div class="actions">
       <button class="back" onclick={() => (view = 'menu')}>返回</button>

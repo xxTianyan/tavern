@@ -1,4 +1,4 @@
-import type { Pov } from '../../../shared/types.ts';
+import type { Pov, WorldEntryInput } from '../../../shared/types.ts';
 
 // The new-story form, kept in session storage so leaving to create a character doesn't lose it.
 export interface StoryDraft {
@@ -12,6 +12,8 @@ export interface StoryDraft {
   style: string;
   pov: Pov;
   opening: string;
+  // A world book picked in step 1.
+  world: { name: string; entries: WorldEntryInput[] } | null;
 }
 
 const KEY = 'yimeng.storyDraft';
@@ -28,6 +30,7 @@ function blank(): StoryDraft {
     style: '',
     pov: 'second',
     opening: '',
+    world: null,
   };
 }
 

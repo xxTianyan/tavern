@@ -1,4 +1,8 @@
 import type {
+  WorldBook,
+  WorldEntry,
+  WorldEntryInput,
+  WorldSettings,
   BackupInfo,
   Beat,
   BranchInfo,
@@ -150,3 +154,18 @@ export const restoreBackupFile = (file: File) =>
   );
 export const restoreSavedBackup = (name: string) =>
   json(`/api/backups/${encodeURIComponent(name)}/restore`, send('POST'));
+
+// ---------- world book ----------
+
+export const getWorld = (id: number) => json<WorldBook>(`/api/stories/${id}/world`);
+export const addWorldEntries = (id: number, entries: Partial<WorldEntryInput>[], replaceSource?: string) =>
+  json<{ ids: number[] }>(`/api/stories/${id}/world/entries`, send('POST', { entries, replaceSource }));
+export const updateWorldEntry = (id: number, entryId: number, entry: Partial<WorldEntryInput>) =>
+  json<WorldEntry>(`/api/stories/${id}/world/entries/${entryId}`, send('PUT', entry));
+export const deleteWorldEntry = (id: number, entryId: number) =>
+  json(`/api/stories/${id}/world/entries/${entryId}`, send('DELETE'));
+export const deleteWorldSource = (id: number, source: string) =>
+  json(`/api/stories/${id}/world/entries?source=${encodeURIComponent(source)}`, send('DELETE'));
+export const saveWorldSettings = (id: number, settings: WorldSettings) =>
+  json<WorldSettings>(`/api/stories/${id}/world/settings`, send('PUT', settings));
+export const translateWorld = (id: number) => json(`/api/stories/${id}/world/translate`, send('POST'));
