@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 export interface Config {
   koboldUrl: string;
   port: number;
+  // Overrides for the story prose samplers (server/llm/kobold.ts PROSE_SAMPLERS).
+  samplers?: Record<string, number | string[]>;
 }
 
 const defaults: Config = {

@@ -6,6 +6,8 @@ export interface GenParams {
   temperature?: number;
   topP?: number;
   repPen?: number;
+  // Extra KoboldCpp sampler fields (min_p, DRY, XTC…), sent as given. See PROSE_SAMPLERS.
+  samplers?: Samplers;
   stop?: string[];
   // GBNF grammar that constrains the output, e.g. to valid JSON.
   grammar?: string;
@@ -17,6 +19,28 @@ export interface StreamChunk {
   text: string;
   finishReason: string | null;
 }
+
+export type Samplers = Record<string, number | string[]>;
+
+// Samplers for story prose (beats and 替我写), after SillyTavern users' usual creative-writing setup.
+// With the plain temperature/top_p setup a 9B model keeps picking its favourite phrases, so beats
+// read alike. Min-P cuts only the implausible tail, which lets the temperature go up; DRY penalises
+// repeating a run of words from earlier text; XTC sometimes drops the most obvious choices.
+// data/config.json's "samplers" overrides these field by field.
+export const PROSE_SAMPLERS: Samplers = {
+  temperature: 1.0,
+  top_p: 1,
+  min_p: 0.05,
+  rep_pen: 1.03,
+  dry_multiplier: 0.8,
+  dry_base: 1.75,
+  dry_allowed_length: 2,
+  dry_penalty_last_n: 4096,
+  // DRY never matches across these, so short shared runs like a newline or a quote mark aren't punished.
+  dry_sequence_breakers: ['\n', '：', '“', '”', '「', '」'],
+  xtc_threshold: 0.1,
+  xtc_probability: 0.4,
+};
 
 const GENKEY = 'tavern';
 const BACKGROUND_KEY = 'tavern-bg';
@@ -48,6 +72,7 @@ export class Kobold {
       temperature: params.temperature ?? 0.8,
       top_p: params.topP ?? 0.95,
       rep_pen: params.repPen ?? 1.05,
+      ...params.samplers,
       stop_sequence: params.stop ?? [],
       grammar: params.grammar,
       genkey: params.background ? BACKGROUND_KEY : GENKEY,

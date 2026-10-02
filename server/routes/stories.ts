@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { kobold } from '../llm/model.ts';
+import { kobold, proseSamplers } from '../llm/model.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
 import { friendlyError } from '../llm/errors.ts';
@@ -178,7 +178,7 @@ export async function storyRoutes(app: FastifyInstance) {
       await withGpu(async () => {
         if (job.stopped) return;
         const prompt = promptFor(storyId, { beforeSeq: opts.rewrite?.seq, extend: opts.extend });
-        for await (const chunk of kobold.stream(prompt, { maxLength: MAX_BEAT_TOKENS, stop: STOP })) {
+        for await (const chunk of kobold.stream(prompt, { maxLength: MAX_BEAT_TOKENS, samplers: proseSamplers, stop: STOP })) {
           if (chunk.text) {
             text += chunk.text;
             send({ type: 'token', text: chunk.text });
@@ -247,7 +247,7 @@ export async function storyRoutes(app: FastifyInstance) {
       await withGpu(async () => {
         if (job.stopped) return;
         const prompt = promptFor(storyId, { impersonate: { hint: String(req.body?.hint ?? '').slice(0, 500) } });
-        for await (const chunk of kobold.stream(prompt, { maxLength: MAX_IMPERSONATE_TOKENS, stop: STOP })) {
+        for await (const chunk of kobold.stream(prompt, { maxLength: MAX_IMPERSONATE_TOKENS, samplers: proseSamplers, stop: STOP })) {
           if (chunk.text) {
             text += chunk.text;
             send({ type: 'token', text: chunk.text });
