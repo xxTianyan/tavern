@@ -6,6 +6,9 @@ export interface Beat {
   seq: number;
   author: Author;
   text: string;
+  // How many versions this beat has, and which one is shown (0-based).
+  versions: number;
+  version: number;
 }
 
 export interface Chapter {
@@ -89,7 +92,7 @@ export interface ModelStatus {
 export type GenEvent =
   | { type: 'user'; beat: Beat }
   | { type: 'token'; text: string }
-  | { type: 'done'; beat: Beat | null; stopped: boolean }
+  | { type: 'done'; beat: Beat | null; stopped: boolean; removedAfter?: number }
   | { type: 'error'; message: string };
 
 // ---------- characters ----------

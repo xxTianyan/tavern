@@ -15,6 +15,7 @@
 
   let view = $state<'menu' | 'settings'>('menu');
   let confirming = $state(false);
+  let title = $state('');
   let tags = $state<string[]>([]);
   let extra = $state('');
   let pov = $state<Pov>('second');
@@ -26,6 +27,7 @@
   const tagLabels = $derived(story.styleTags.map((k) => styleTag(k)?.label).filter(Boolean).join('、'));
 
   function openSettings() {
+    title = story.title;
     tags = [...story.styleTags];
     extra = story.style;
     pov = story.pov;
@@ -40,8 +42,9 @@
   async function save() {
     saving = true;
     try {
-      await api.updateStory(story.id, { styleTags: tags, style: extra, pov });
-      onsaved({ ...story, styleTags: tags, style: extra, pov });
+      const name = title.trim() || story.title;
+      await api.updateStory(story.id, { title: name, styleTags: tags, style: extra, pov });
+      onsaved({ ...story, title: name, styleTags: tags, style: extra, pov });
       view = 'menu';
     } catch (err) {
       error = (err as Error).message;
@@ -80,6 +83,8 @@
   {:else}
     <div class="head"><h2>故事设置</h2><p>修改后，从下一段开始生效。</p></div>
     <div class="settings">
+      <p class="label">故事名称</p>
+      <input id="settings-title" bind:value={title} />
       <p class="label">基调</p>
       <div class="chips">
         {#each STYLE_TAGS.filter((t) => t.group === 'tone') as t (t.key)}

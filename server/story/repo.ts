@@ -53,6 +53,19 @@ function pickCover(): string {
   return COVERS[n % COVERS.length];
 }
 
+interface BeatRow {
+  id: number;
+  seq: number;
+  author: Author;
+  text: string;
+  version: number;
+  n: number;
+}
+
+function toBeat(b: BeatRow): Beat {
+  return { id: b.id, seq: b.seq, author: b.author, text: b.text, versions: Math.max(1, b.n), version: b.version };
+}
+
 function storyRow(id: number): StoryRow | undefined {
   return db.prepare('SELECT * FROM stories WHERE id = ?').get(id) as StoryRow | undefined;
 }
@@ -95,8 +108,12 @@ export function getStory(id: number): StoryDetail | null {
     }[]
   ).map((c): Chapter => ({ id: c.id, no: c.no, name: c.name, scene: c.scene, firstSeq: c.first_seq }));
   const beats = db
-    .prepare('SELECT id, seq, author, text FROM beats WHERE story_id = ? ORDER BY seq')
-    .all(id) as unknown as Beat[];
+    .prepare(
+      `SELECT b.id, b.seq, b.author, b.text, b.version,
+         (SELECT COUNT(*) FROM beat_versions v WHERE v.beat_id = b.id) AS n
+       FROM beats b WHERE b.story_id = ? ORDER BY b.seq`,
+    )
+    .all(id) as unknown as BeatRow[];
   return {
     id: r.id,
     title: r.title,
@@ -110,7 +127,7 @@ export function getStory(id: number): StoryDetail | null {
     tags: JSON.parse(r.tags),
     characters: characters.map((c) => ({ templateId: c.template_id, name: c.name, summary: c.summary, card: c.card })),
     chapters,
-    beats: beats.map((b) => ({ id: b.id, seq: b.seq, author: b.author, text: b.text })),
+    beats: beats.map(toBeat),
     readBeatId: r.read_beat_id,
     readPara: r.read_para,
   };
@@ -226,7 +243,70 @@ export function addBeat(storyId: number, author: Author, text: string): Beat {
     .prepare('INSERT INTO beats (story_id, seq, author, text, created_at) VALUES (?, ?, ?, ?, ?)')
     .run(storyId, next, author, text, t);
   db.prepare('UPDATE stories SET active_at = ? WHERE id = ?').run(t, storyId);
-  return { id: Number(lastInsertRowid), seq: next, author, text };
+  return { id: Number(lastInsertRowid), seq: next, author, text, versions: 1, version: 0 };
+}
+
+export function getBeat(storyId: number, beatId: number): Beat | null {
+  const b = db
+    .prepare(
+      `SELECT b.id, b.seq, b.author, b.text, b.version,
+         (SELECT COUNT(*) FROM beat_versions v WHERE v.beat_id = b.id) AS n
+       FROM beats b WHERE b.story_id = ? AND b.id = ?`,
+    )
+    .get(storyId, beatId) as BeatRow | undefined;
+  return b ? toBeat(b) : null;
+}
+
+// Adds a new text for a beat and shows it. The first time, the original text becomes version 1.
+export function addVersion(storyId: number, beatId: number, text: string): Beat | null {
+  const beat = getBeat(storyId, beatId);
+  if (!beat) return null;
+  return transaction(() => {
+    const insert = db.prepare('INSERT INTO beat_versions (beat_id, text, created_at) VALUES (?, ?, ?)');
+    if (beat.versions === 1) {
+      const { n } = db.prepare('SELECT COUNT(*) AS n FROM beat_versions WHERE beat_id = ?').get(beatId) as { n: number };
+      if (n === 0) insert.run(beatId, beat.text, now());
+    }
+    insert.run(beatId, text, now());
+    const { n } = db.prepare('SELECT COUNT(*) AS n FROM beat_versions WHERE beat_id = ?').get(beatId) as { n: number };
+    db.prepare('UPDATE beats SET text = ?, version = ? WHERE id = ?').run(text, n - 1, beatId);
+    db.prepare('UPDATE stories SET active_at = ? WHERE id = ?').run(now(), storyId);
+    return getBeat(storyId, beatId);
+  });
+}
+
+export function showVersion(storyId: number, beatId: number, version: number): Beat | null {
+  const row = db
+    .prepare('SELECT text FROM beat_versions WHERE beat_id = ? ORDER BY id LIMIT 1 OFFSET ?')
+    .get(beatId, version) as { text: string } | undefined;
+  if (!row || !getBeat(storyId, beatId)) return null;
+  db.prepare('UPDATE beats SET text = ?, version = ? WHERE id = ?').run(row.text, version, beatId);
+  return getBeat(storyId, beatId);
+}
+
+// Removes every beat after `seq`, and chapters that started after it.
+export function deleteAfter(storyId: number, seq: number): number {
+  return transaction(() => {
+    const { changes } = db.prepare('DELETE FROM beats WHERE story_id = ? AND seq > ?').run(storyId, seq);
+    db.prepare('DELETE FROM chapters WHERE story_id = ? AND first_seq > ? AND no > 1').run(storyId, seq);
+    db.prepare(
+      `UPDATE stories SET read_beat_id = NULL, read_para = 0
+       WHERE id = ? AND read_beat_id IS NOT NULL AND read_beat_id NOT IN (SELECT id FROM beats WHERE story_id = ?)`,
+    ).run(storyId, storyId);
+    return Number(changes);
+  });
+}
+
+// A new, independent story holding everything up to and including `beatId`.
+export function branchAt(storyId: number, beatId: number): { id: number; beatId: number } | null {
+  const story = storyRow(storyId);
+  const beat = getBeat(storyId, beatId);
+  if (!story || !beat) return null;
+  const id = copyStory(storyId, { title: `${story.title}（分支）`, uptoSeq: beat.seq, sourceBeatId: beatId });
+  if (!id) return null;
+  const copy = db.prepare('SELECT id FROM beats WHERE story_id = ? AND seq = ?').get(id, beat.seq) as { id: number };
+  setReadPosition(id, null, 0);
+  return { id, beatId: copy.id };
 }
 
 // Remembers where the reader is, and that this is the story to reopen.

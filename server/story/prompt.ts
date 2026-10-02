@@ -23,7 +23,8 @@ function rules(pov: Pov): string {
 
 const CONTINUE = '（继续）';
 
-export function buildPrompt(story: StoryDetail): string {
+// With beforeSeq, only the beats before that point are used (for rewriting a beat).
+export function buildPrompt(story: StoryDetail, beforeSeq = Infinity): string {
   const cast = story.characters.map((c) => `【${c.name}】${c.card}`).join('\n');
   const chapter = story.chapters[story.chapters.length - 1];
   const sections = [
@@ -38,7 +39,7 @@ export function buildPrompt(story: StoryDetail): string {
   const turns: Turn[] = [{ role: 'system', content: sections.filter(Boolean).join('\n\n') }];
   turns.push({ role: 'user', content: `开场：${story.opening || '由你决定'}\n请写出开场段落。` });
 
-  for (const beat of story.beats) {
+  for (const beat of story.beats.filter((b) => b.seq < beforeSeq)) {
     const last = turns[turns.length - 1];
     if (beat.author === 'user') {
       turns.push({ role: 'user', content: beat.text });

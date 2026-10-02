@@ -1,4 +1,5 @@
 import type {
+  Beat,
   Character,
   CharacterCandidate,
   CharacterFields,
@@ -59,12 +60,12 @@ export function savePosition(id: number, beatId: number | null, para = 0): void 
   }).catch(() => {});
 }
 
-// Writes the next beat, calling onEvent for each server event.
-export async function writeBeat(id: number, input: string, onEvent: (e: GenEvent) => void): Promise<void> {
-  const res = await fetch(`/api/stories/${id}/beats`, {
+// Reads a stream of server events, calling onEvent for each.
+async function streamEvents(url: string, body: unknown, onEvent: (e: GenEvent) => void): Promise<void> {
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ input }),
+    body: JSON.stringify(body),
   });
   if (!res.ok || !res.body) {
     const msg = (await res.json().catch(() => null))?.error ?? `请求失败（${res.status}）`;
@@ -84,3 +85,20 @@ export async function writeBeat(id: number, input: string, onEvent: (e: GenEvent
     }
   }
 }
+
+// Writes the next beat.
+export const writeBeat = (id: number, input: string, onEvent: (e: GenEvent) => void) =>
+  streamEvents(`/api/stories/${id}/beats`, { input }, onEvent);
+
+// Rewrites a beat; what followed it is dropped once the new text is saved.
+export const regenerateBeat = (id: number, beatId: number, onEvent: (e: GenEvent) => void) =>
+  streamEvents(`/api/stories/${id}/beats/${beatId}/regenerate`, {}, onEvent);
+
+export const editBeat = (id: number, beatId: number, text: string) =>
+  json<Beat>(`/api/stories/${id}/beats/${beatId}`, send('PUT', { text }));
+export const showVersion = (id: number, beatId: number, version: number) =>
+  json<Beat>(`/api/stories/${id}/beats/${beatId}/version`, send('PUT', { version }));
+export const deleteAfter = (id: number, beatId: number) =>
+  json<{ removed: number }>(`/api/stories/${id}/beats/${beatId}/after`, send('DELETE'));
+export const branchAt = (id: number, beatId: number) =>
+  json<{ id: number; beatId: number }>(`/api/stories/${id}/branch`, send('POST', { beatId }));

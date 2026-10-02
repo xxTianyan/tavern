@@ -6,7 +6,7 @@ import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
 import { buildPrompt, tidy } from '../story/prompt.ts';
 import { createFromInput } from '../story/create.ts';
-import type { GenEvent, NewStoryInput, Pov, StoryPatch } from '../../shared/types.ts';
+import type { Beat, GenEvent, NewStoryInput, Pov, StoryPatch } from '../../shared/types.ts';
 
 // The story currently being written, so it can be stopped.
 let running: { stopped: boolean } | null = null;
@@ -91,13 +91,14 @@ export async function storyRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.post<IdParams & { Body: { input?: string } }>('/api/stories/:id/beats', async (req, reply) => {
-    const storyId = Number(req.params.id);
-    if (!repo.getStory(storyId)) return notFound(reply);
-    if (running) return reply.code(409).send({ error: '正在生成，请先停止' });
+  // Streams one beat: the next one (optionally after the reader's input), or a rewrite of `rewrite`.
+  async function stream(
+    reply: FastifyReply,
+    storyId: number,
+    opts: { input?: string; rewrite?: Beat },
+  ) {
     const job = { stopped: false };
     running = job;
-
     reply.hijack();
     reply.raw.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -113,14 +114,24 @@ export async function storyRoutes(app: FastifyInstance) {
       }
     });
 
+    // Saves what was written. A rewrite replaces the beat (as a new version) and drops what followed it.
+    const save = (text: string, stopped: boolean) => {
+      const clean = tidy(text);
+      if (!clean) return send({ type: 'done', beat: null, stopped });
+      const target = opts.rewrite;
+      if (!target) return send({ type: 'done', beat: repo.addBeat(storyId, 'ai', clean), stopped });
+      repo.deleteAfter(storyId, target.seq);
+      send({ type: 'done', beat: repo.addVersion(storyId, target.id, clean), stopped, removedAfter: target.seq });
+    };
+
     let text = '';
     try {
-      const input = req.body?.input?.trim();
+      const input = opts.input?.trim();
       if (input) send({ type: 'user', beat: repo.addBeat(storyId, 'user', input) });
 
       await withGpu(async () => {
         if (job.stopped) return;
-        const prompt = buildPrompt(repo.getStory(storyId)!);
+        const prompt = buildPrompt(repo.getStory(storyId)!, opts.rewrite?.seq);
         for await (const chunk of kobold.stream(prompt, { maxLength: 500, stop: STOP })) {
           if (chunk.text) {
             text += chunk.text;
@@ -128,16 +139,61 @@ export async function storyRoutes(app: FastifyInstance) {
           }
         }
       });
-      const clean = tidy(text);
-      send({ type: 'done', beat: clean ? repo.addBeat(storyId, 'ai', clean) : null, stopped: job.stopped });
+      save(text, job.stopped);
     } catch (err) {
       // Keep whatever was written before the failure.
-      const clean = tidy(text);
-      if (clean) send({ type: 'done', beat: repo.addBeat(storyId, 'ai', clean), stopped: true });
+      if (tidy(text)) save(text, true);
       send({ type: 'error', message: friendlyError(err) });
     } finally {
       running = null;
       reply.raw.end();
     }
+  }
+
+  const busy = (reply: FastifyReply) => reply.code(409).send({ error: '正在生成，请先停止' });
+  type BeatParams = { Params: { id: string; beatId: string } };
+
+  app.post<IdParams & { Body: { input?: string } }>('/api/stories/:id/beats', async (req, reply) => {
+    const storyId = Number(req.params.id);
+    if (!repo.getStory(storyId)) return notFound(reply);
+    if (running) return busy(reply);
+    await stream(reply, storyId, { input: req.body?.input });
+  });
+
+  app.post<BeatParams>('/api/stories/:id/beats/:beatId/regenerate', async (req, reply) => {
+    const storyId = Number(req.params.id);
+    const beat = repo.getBeat(storyId, Number(req.params.beatId));
+    if (!beat) return reply.code(404).send({ error: '找不到这一段' });
+    if (beat.author !== 'ai') return reply.code(400).send({ error: '只能重新生成故事正文' });
+    if (running) return busy(reply);
+    await stream(reply, storyId, { rewrite: beat });
+  });
+
+  app.put<BeatParams & { Body: { text?: string } }>('/api/stories/:id/beats/:beatId', (req, reply) => {
+    const text = req.body?.text?.trim();
+    if (!text) return reply.code(400).send({ error: '内容不能为空' });
+    if (running) return busy(reply);
+    const beat = repo.addVersion(Number(req.params.id), Number(req.params.beatId), tidy(text));
+    return beat ?? reply.code(404).send({ error: '找不到这一段' });
+  });
+
+  app.put<BeatParams & { Body: { version?: number } }>('/api/stories/:id/beats/:beatId/version', (req, reply) => {
+    if (running) return busy(reply);
+    const beat = repo.showVersion(Number(req.params.id), Number(req.params.beatId), Number(req.body?.version));
+    return beat ?? reply.code(404).send({ error: '找不到这个版本' });
+  });
+
+  app.delete<BeatParams>('/api/stories/:id/beats/:beatId/after', (req, reply) => {
+    const storyId = Number(req.params.id);
+    const beat = repo.getBeat(storyId, Number(req.params.beatId));
+    if (!beat) return reply.code(404).send({ error: '找不到这一段' });
+    if (running) return busy(reply);
+    return { removed: repo.deleteAfter(storyId, beat.seq) };
+  });
+
+  app.post<IdParams & { Body: { beatId?: number } }>('/api/stories/:id/branch', (req, reply) => {
+    if (running) return busy(reply);
+    const result = repo.branchAt(Number(req.params.id), Number(req.body?.beatId));
+    return result ?? reply.code(404).send({ error: '找不到这一段' });
   });
 }

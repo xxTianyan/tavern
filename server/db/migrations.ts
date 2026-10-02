@@ -77,4 +77,15 @@ export const migrations: string[] = [
   ALTER TABLE stories ADD COLUMN protagonist_id INTEGER;
   ALTER TABLE story_characters ADD COLUMN summary TEXT NOT NULL DEFAULT '';
   `,
+  `
+  -- Earlier texts of a beat (from regenerating or editing). A beat with no rows here has one version.
+  CREATE TABLE beat_versions (
+    id INTEGER PRIMARY KEY,
+    beat_id INTEGER NOT NULL REFERENCES beats(id) ON DELETE CASCADE,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX beat_versions_beat ON beat_versions(beat_id);
+  ALTER TABLE beats ADD COLUMN version INTEGER NOT NULL DEFAULT 0;
+  `,
 ];

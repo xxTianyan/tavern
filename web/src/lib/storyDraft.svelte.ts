@@ -62,3 +62,6 @@ export function resetStoryDraft(): void {
 
 // Set right after a story is created, so its page writes the opening on arrival.
 export const autostart = { storyId: 0 };
+
+// Set when a beat action was saved as a new story: the new story's page carries it out on arrival.
+export const pendingAction = { storyId: 0, beatId: 0, action: '' as '' | 'regenerate' | 'edit' };

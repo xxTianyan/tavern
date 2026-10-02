@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import type { ModelStatus, StoryDetail } from '../../../shared/types.ts';
+  import type { Beat, ModelStatus, StoryDetail } from '../../../shared/types.ts';
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
-  import { autostart } from '../lib/storyDraft.svelte.ts';
+  import { autostart, pendingAction } from '../lib/storyDraft.svelte.ts';
   import Prose from '../components/Prose.svelte';
+  import BeatSheet, { type BeatAction, type BeatMode } from '../components/BeatSheet.svelte';
   import Dock from '../components/Dock.svelte';
   import MoreSheet from '../components/MoreSheet.svelte';
 
@@ -15,8 +16,11 @@
   let streaming = $state('');
   let generating = $state(false);
   let error = $state('');
-  let retryInput = $state<string | null>(null);
+  let retry = $state<(() => void) | null>(null);
   let showMore = $state(false);
+  let selected = $state<Beat | null>(null);
+  let editingId = $state<number | null>(null);
+  let rewriteSeq = $state<number | null>(null);
   let status = $state<ModelStatus | null>(null);
   let scroller: HTMLElement;
 
@@ -33,6 +37,14 @@
     if (autostart.storyId === id && story.beats.length === 0) {
       autostart.storyId = 0;
       write('');
+    }
+    // A beat action saved as a new story continues here.
+    if (pendingAction.storyId === id) {
+      const beat = story.beats.find((b) => b.id === pendingAction.beatId);
+      const action = pendingAction.action;
+      pendingAction.storyId = 0;
+      if (beat && action === 'regenerate') regenerate(beat);
+      if (beat && action === 'edit') editingId = beat.id;
     }
   });
 
@@ -100,7 +112,7 @@
     generating = true;
     streaming = '';
     error = '';
-    retryInput = null;
+    retry = null;
     input = '';
     await follow();
     try {
@@ -111,7 +123,7 @@
         else if (e.type === 'done' && e.beat) story.beats.push(e.beat);
         else if (e.type === 'error') {
           error = e.message;
-          retryInput = '';
+          retry = () => write('');
         }
         follow();
       });
@@ -119,11 +131,93 @@
       error = (err as Error).message;
       // The text never reached the server, so give it back.
       if (text && !story.beats.some((b) => b.author === 'user' && b.text === text.trim())) input = text;
-      retryInput = text;
+      retry = () => write(text);
     } finally {
       generating = false;
       streaming = '';
     }
+  }
+
+  function replaceBeat(beat: Beat) {
+    if (!story) return;
+    story.beats = story.beats.map((b) => (b.id === beat.id ? beat : b));
+  }
+
+  // Drops everything after `seq`, as the server just did.
+  function cutAfter(seq: number) {
+    if (!story) return;
+    story.beats = story.beats.filter((b) => b.seq <= seq);
+    story.chapters = story.chapters.filter((c) => c.no === 1 || c.firstSeq <= seq);
+  }
+
+  async function regenerate(beat: Beat) {
+    if (!story || generating) return;
+    generating = true;
+    rewriteSeq = beat.seq;
+    streaming = '';
+    error = '';
+    retry = null;
+    try {
+      await api.regenerateBeat(id, beat.id, (e) => {
+        if (e.type === 'token') streaming += e.text;
+        else if (e.type === 'done' && e.beat) {
+          cutAfter(e.removedAfter ?? beat.seq);
+          replaceBeat(e.beat);
+        } else if (e.type === 'error') {
+          error = e.message;
+          retry = () => regenerate(beat);
+        }
+      });
+    } catch (err) {
+      error = (err as Error).message;
+      retry = () => regenerate(beat);
+    } finally {
+      generating = false;
+      rewriteSeq = null;
+      streaming = '';
+    }
+  }
+
+  async function act(fn: () => Promise<void>) {
+    error = '';
+    try {
+      await fn();
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+
+  function choose(action: BeatAction, mode: BeatMode) {
+    const beat = selected;
+    selected = null;
+    if (!beat) return;
+    if (mode === 'current') {
+      if (action === 'regenerate') regenerate(beat);
+      else if (action === 'edit') editingId = beat.id;
+      else if (action === 'delete') act(async () => {
+        await api.deleteAfter(id, beat.id);
+        cutAfter(beat.seq);
+      });
+      return;
+    }
+    act(async () => {
+      const branch = await api.branchAt(id, beat.id);
+      if (action === 'regenerate' || action === 'edit') {
+        Object.assign(pendingAction, { storyId: branch.id, beatId: branch.beatId, action });
+      }
+      go(`/story/${branch.id}`);
+    });
+  }
+
+  function saveEdit(beat: Beat, text: string) {
+    act(async () => {
+      if (text.trim() && text.trim() !== beat.text) replaceBeat(await api.editBeat(id, beat.id, text));
+      editingId = null;
+    });
+  }
+
+  function switchVersion(beat: Beat, step: number) {
+    act(async () => replaceBeat(await api.showVersion(id, beat.id, beat.version + step)));
   }
 
   async function openMore() {
@@ -148,12 +242,24 @@
 
   <div class="scroll" bind:this={scroller} onscroll={onScroll}>
     {#if story}
-      <Prose chapters={story.chapters} beats={story.beats} {streaming} {generating} />
+      <Prose
+        chapters={story.chapters}
+        beats={story.beats}
+        {streaming}
+        {generating}
+        {rewriteSeq}
+        selectedId={selected?.id ?? null}
+        {editingId}
+        onpress={(b) => ((selected = b), (editingId = null))}
+        onversion={switchVersion}
+        onsave={saveEdit}
+        oncancel={() => (editingId = null)}
+      />
     {/if}
     {#if error}
       <p class="error">
         {error}
-        {#if retryInput !== null}<button onclick={() => write(retryInput ?? '')}>重试</button>{/if}
+        {#if retry}<button onclick={() => retry?.()}>重试</button>{/if}
       </p>
     {/if}
   </div>
@@ -166,6 +272,16 @@
     onstop={() => api.stopGeneration()}
   />
 </main>
+
+{#if selected && story}
+  {@const beat = selected}
+  <BeatSheet
+    {beat}
+    later={story.beats.filter((b) => b.seq > beat.seq).length}
+    onclose={() => (selected = null)}
+    onchoose={choose}
+  />
+{/if}
 
 {#if showMore && story}
   <MoreSheet {story} {status} onclose={() => (showMore = false)} onclear={clear} onsaved={(s) => (story = s)} />

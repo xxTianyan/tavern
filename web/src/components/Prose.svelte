@@ -1,21 +1,50 @@
 <script lang="ts">
   import type { Beat, Chapter } from '../../../shared/types.ts';
   import { chineseNumber } from '../../../shared/numerals.ts';
+  import { longpress } from '../lib/longpress.ts';
+  import { autosize } from '../lib/autosize.ts';
 
-  let { chapters, beats, streaming, generating }: {
+  let {
+    chapters,
+    beats,
+    streaming,
+    generating,
+    rewriteSeq = null,
+    selectedId = null,
+    editingId = null,
+    onpress,
+    onversion,
+    onsave,
+    oncancel,
+  }: {
     chapters: Chapter[];
     beats: Beat[];
     streaming: string;
     generating: boolean;
+    // While a beat is being rewritten, it and everything after it give way to the new text.
+    rewriteSeq?: number | null;
+    selectedId?: number | null;
+    editingId?: number | null;
+    onpress: (beat: Beat) => void;
+    onversion: (beat: Beat, step: number) => void;
+    onsave: (beat: Beat, text: string) => void;
+    oncancel: () => void;
   } = $props();
 
   const paragraphs = (text: string) => text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
 
   const startsAt = $derived(new Map(chapters.map((c) => [c.firstSeq, c])));
+  const shown = $derived(generating && rewriteSeq !== null ? beats.filter((b) => b.seq < rewriteSeq) : beats);
   const lastSeq = $derived(beats.length ? beats[beats.length - 1].seq : 0);
   // Chapters that have begun but have no text yet (e.g. a brand-new story).
   const pending = $derived(chapters.filter((c) => c.firstSeq > lastSeq));
   const live = $derived(paragraphs(streaming));
+
+  let draft = $state('');
+  $effect(() => {
+    const beat = beats.find((b) => b.id === editingId);
+    if (beat) draft = beat.text;
+  });
 </script>
 
 {#snippet header(c: Chapter)}
@@ -28,18 +57,40 @@
 {/snippet}
 
 <article class="prose">
-  {#each beats as beat (beat.id)}
+  {#each shown as beat (beat.id)}
     {@const chapter = startsAt.get(beat.seq)}
     {#if chapter}{@render header(chapter)}{/if}
-    <div class="beat" data-beat-id={beat.id}>
-      {#if beat.author === 'user'}
-        <p class="me">{beat.text}</p>
-      {:else}
-        {#each paragraphs(beat.text) as p}
-          <p class="para">{p}</p>
-        {/each}
-      {/if}
-    </div>
+    {#if beat.id === editingId}
+      <div class="editing" data-beat-id={beat.id}>
+        <textarea id="beat-edit" bind:value={draft} use:autosize={draft} class:me={beat.author === 'user'}></textarea>
+        <div class="edit-actions">
+          <button onclick={oncancel}>取消</button>
+          <button class="save" onclick={() => onsave(beat, draft)}>保存</button>
+        </div>
+      </div>
+    {:else}
+      <div
+        class="beat"
+        class:selected={beat.id === selectedId}
+        data-beat-id={beat.id}
+        use:longpress={() => !generating && onpress(beat)}
+      >
+        {#if beat.author === 'user'}
+          <p class="me">{beat.text}</p>
+        {:else}
+          {#each paragraphs(beat.text) as p}
+            <p class="para">{p}</p>
+          {/each}
+        {/if}
+        {#if beat.versions > 1}
+          <div class="versions">
+            <button aria-label="上一个版本" disabled={generating || beat.version === 0} onclick={() => onversion(beat, -1)}>‹</button>
+            <span>{beat.version + 1} / {beat.versions}</span>
+            <button aria-label="下一个版本" disabled={generating || beat.version === beat.versions - 1} onclick={() => onversion(beat, 1)}>›</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
   {/each}
 
   {#each pending as c (c.id)}{@render header(c)}{/each}
@@ -93,6 +144,18 @@
     letter-spacing: 0.6em;
     color: var(--mute);
   }
+  .beat {
+    border-radius: 6px;
+    margin: 0 -8px;
+    padding: 0 8px;
+    transition: background 0.2s;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .beat.selected {
+    background: var(--highlight);
+  }
   .para {
     margin: 0 0 0.6em;
     text-indent: 2em;
@@ -105,6 +168,62 @@
     color: var(--accent);
     font-size: 0.88em;
     line-height: 1.85;
+  }
+  .versions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 4px;
+    margin: -0.3em 0 0.6em;
+    font-family: var(--sans);
+    font-size: 12px;
+    color: var(--mute);
+    letter-spacing: 0.1em;
+  }
+  .versions button {
+    width: 32px;
+    height: 28px;
+    font-size: 18px;
+    color: var(--accent);
+  }
+  .versions button:disabled {
+    color: var(--line);
+  }
+  .editing {
+    margin: 0.4em -8px 0.8em;
+    padding: 8px;
+    border-radius: 8px;
+    background: var(--highlight);
+  }
+  .editing textarea {
+    width: 100%;
+    border: 0;
+    outline: none;
+    resize: none;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    line-height: 2;
+  }
+  .editing textarea.me {
+    color: var(--accent);
+  }
+  .edit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    font-family: var(--sans);
+  }
+  .edit-actions button {
+    padding: 6px 16px;
+    border-radius: 16px;
+    font-size: 14px;
+    border: 1px solid var(--line);
+  }
+  .edit-actions .save {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
   }
   .caret {
     display: inline-block;
