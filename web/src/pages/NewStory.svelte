@@ -52,7 +52,6 @@
 
   function check(step: number): string {
     if (step === 1 && !d.title.trim()) return '给故事起个名字';
-    if (step === 3 && d.characterIds.length === 0) return '至少选一个出场角色';
     return '';
   }
 
@@ -174,7 +173,7 @@
         </label>
       {/if}
     {:else if d.step === 3}
-      <p class="lead">选 1～3 个角色。{persona ? `你扮演的是${persona.name}。` : ''}</p>
+      <p class="lead">最多选 3 个，也可以一个都不选，只有你自己。{persona ? `你扮演的是${persona.name}。` : ''}</p>
       <div class="picks">
         {#each characters as c (c.id)}
           {@const on = d.characterIds.includes(c.id)}
@@ -184,7 +183,7 @@
             <span class="ck" aria-hidden="true">{on ? '✓' : ''}</span>
           </button>
         {:else}
-          <p class="empty">角色库还是空的。先新建或导入一个角色。</p>
+          <p class="empty">角色库还是空的。可以直接下一步，也可以先新建或导入一个角色。</p>
         {/each}
       </div>
       <div class="ghosts">
@@ -232,7 +231,7 @@
       <dl class="review">
         <dt>故事</dt><dd>{d.title}</dd>
         <dt>你</dt><dd>{persona?.name ?? (d.protagonist.trim() || '未设定')}</dd>
-        <dt>出场</dt><dd>{chosen.map((c) => c.name).join('、')}</dd>
+        <dt>出场</dt><dd>{chosen.map((c) => c.name).join('、') || '只有你'}</dd>
         <dt>风格</dt><dd>{tagLabels || '未选'}{d.style ? `；${d.style}` : ''}</dd>
         <dt>视角</dt><dd>{povs.find((p) => p.key === d.pov)?.label}</dd>
       </dl>

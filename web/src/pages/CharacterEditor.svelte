@@ -6,6 +6,7 @@
   import { go } from '../lib/router.svelte.ts';
   import { draft } from '../lib/draft.svelte.ts';
   import { imageToPng, saveFromUrl } from '../lib/files.ts';
+  import { autosize } from '../lib/autosize.ts';
   import Avatar from '../components/Avatar.svelte';
 
   let { id = null, kind: initialKind = 'character' }: { id?: number | null; kind?: CharacterKind } = $props();
@@ -69,18 +70,18 @@
     return f;
   }
 
-  const main: { key: keyof CharacterFields; label: string; placeholder: string; rows?: number }[] = [
+  const main: { key: keyof CharacterFields; label: string; placeholder: string }[] = [
     { key: 'summary', label: '一句话简介', placeholder: '港口情报商，话少，记仇也记恩' },
-    { key: 'appearance', label: '外貌', placeholder: '身材、长相、穿着、标志性的小细节', rows: 2 },
-    { key: 'personality', label: '性格', placeholder: '外冷内热，嘴硬心软', rows: 2 },
-    { key: 'speech', label: '说话方式', placeholder: '语气、口头禅、说话的节奏', rows: 2 },
-    { key: 'background', label: '背景', placeholder: '经历、现状、和他人的关系、藏着的秘密', rows: 4 },
+    { key: 'appearance', label: '外貌', placeholder: '身材、长相、穿着、标志性的小细节' },
+    { key: 'personality', label: '性格', placeholder: '外冷内热，嘴硬心软' },
+    { key: 'speech', label: '说话方式', placeholder: '语气、口头禅、说话的节奏' },
+    { key: 'background', label: '背景', placeholder: '经历、现状、和他人的关系、藏着的秘密' },
   ];
-  const more: { key: keyof CharacterFields; label: string; placeholder: string; rows: number }[] = [
-    { key: 'scenario', label: '常用场景', placeholder: '这个角色通常出现的场景', rows: 2 },
-    { key: 'firstMessage', label: '开场白', placeholder: '角色第一次出场时说的话', rows: 3 },
-    { key: 'example', label: '示例对话', placeholder: '几段能体现说话风格的对白', rows: 4 },
-    { key: 'notes', label: '其他设定', placeholder: '导入的角色卡里无法归类的设定会放在这里', rows: 4 },
+  const more: { key: keyof CharacterFields; label: string; placeholder: string }[] = [
+    { key: 'scenario', label: '常用场景', placeholder: '这个角色通常出现的场景' },
+    { key: 'firstMessage', label: '开场白', placeholder: '角色第一次出场时说的话' },
+    { key: 'example', label: '示例对话', placeholder: '几段能体现说话风格的对白' },
+    { key: 'notes', label: '其他设定', placeholder: '导入的角色卡里无法归类的设定会放在这里' },
   ];
 
   async function changeAvatar(e: Event) {
@@ -187,14 +188,8 @@
           <span>{avatarUrl ? '更换头像' : '添加头像'}</span>
         </button>
         <div class="names">
-          <label>
-            <span>名字</span>
-            <input id="char-name" bind:value={fields.name} placeholder="沈既白" />
-          </label>
-          <label>
-            <span>年龄</span>
-            <input id="char-age" bind:value={fields.age} placeholder="三十二岁" />
-          </label>
+          <input class="name" id="char-name" bind:value={fields.name} placeholder="名字" aria-label="名字" />
+          <input class="age" id="char-age" bind:value={fields.age} placeholder="年龄，例如三十二岁" aria-label="年龄" />
         </div>
       </div>
       {#if foreign}
@@ -210,13 +205,9 @@
       {/if}
 
       {#each main as f}
-        <label>
+        <label class="field">
           <span>{f.label}</span>
-          {#if f.rows}
-            <textarea id="char-{f.key}" bind:value={fields[f.key]} rows={f.rows} placeholder={f.placeholder}></textarea>
-          {:else}
-            <input id="char-{f.key}" bind:value={fields[f.key]} placeholder={f.placeholder} />
-          {/if}
+          <textarea id="char-{f.key}" bind:value={fields[f.key]} rows="1" placeholder={f.placeholder} use:autosize={fields[f.key]}></textarea>
         </label>
       {/each}
 
@@ -225,9 +216,9 @@
       </button>
       {#if showMore}
         {#each more as f}
-          <label>
+          <label class="field">
             <span>{f.label}</span>
-            <textarea id="char-{f.key}" bind:value={fields[f.key]} rows={f.rows} placeholder={f.placeholder}></textarea>
+            <textarea id="char-{f.key}" bind:value={fields[f.key]} rows="1" placeholder={f.placeholder} use:autosize={fields[f.key]}></textarea>
           </label>
         {/each}
       {/if}
@@ -238,7 +229,7 @@
             <span>给模型看的精简版</span>
             <button type="button" onclick={recondense} disabled={condensing}>{condensing ? '正在精简……' : '重新精简'}</button>
           </div>
-          <textarea id="char-brief" bind:value={brief} rows="5" placeholder="设定较短时留空即可，生成时直接使用上面的全部内容。"></textarea>
+          <textarea id="char-brief" bind:value={brief} rows="1" use:autosize={brief} placeholder="设定较短时留空即可，生成时直接使用上面的全部内容。"></textarea>
         </div>
       {/if}
 
@@ -321,35 +312,51 @@
     flex: 1;
     min-width: 0;
     display: grid;
-    gap: 10px;
+    gap: 2px;
   }
-  label {
-    display: grid;
-    gap: 6px;
-    min-width: 0;
-  }
-  label > span {
-    font-size: 13px;
-    color: var(--mute);
-  }
+  /* Fields read like a page of text: no boxes, they grow with their content. */
   input:not([type='checkbox']),
   textarea {
     width: 100%;
-    font: 16px/1.6 var(--sans);
     color: var(--ink);
-    background: var(--field);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 9px 12px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 2px 0;
     outline: none;
-    resize: vertical;
+    resize: none;
+    font: 16px/1.85 var(--serif);
   }
   input:focus,
   textarea:focus {
-    border-color: var(--accent-line);
+    background: var(--highlight);
+    box-shadow: 0 0 0 6px var(--highlight);
+    border-radius: 2px;
+  }
+  .name {
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .age {
+    font: 14px/1.6 var(--sans);
+    color: var(--mute);
+  }
+  .field {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .field > span {
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    color: var(--mute);
   }
   ::placeholder {
     color: var(--mute);
+    opacity: 0.7;
   }
   .note {
     margin: 0;
@@ -393,7 +400,6 @@
     background: var(--highlight);
   }
   .brief textarea {
-    font-family: var(--serif);
     font-size: 15px;
   }
   .brief-head {

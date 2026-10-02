@@ -32,7 +32,6 @@ export async function storyRoutes(app: FastifyInstance) {
     const title = b.title?.trim();
     if (!title) return reply.code(400).send({ error: '给故事起个名字' });
     const characterIds = (b.characterIds ?? []).map(Number).filter(Boolean).slice(0, 3);
-    if (characterIds.length === 0) return reply.code(400).send({ error: '至少选一个出场角色' });
     const pov: Pov = b.pov === 'first' || b.pov === 'third' ? b.pov : 'second';
     const id = await createFromInput({
       title,
