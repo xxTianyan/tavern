@@ -206,6 +206,36 @@
     }
   }
 
+  // 替我写: the suggestion streams into the input box, replacing a hint typed there. The reader
+  // edits it and sends it as usual.
+  let ghostwriting = $state(false);
+  async function impersonate() {
+    if (!story || generating) return;
+    const hint = input.trim();
+    generating = true;
+    ghostwriting = true;
+    error = '';
+    retry = null;
+    input = '';
+    try {
+      await api.impersonate(id, hint, (e) => {
+        if (e.type === 'token') input += e.text;
+        else if (e.type === 'done') input = e.text || hint;
+        else if (e.type === 'error') {
+          error = e.message;
+          retry = () => impersonate();
+          input ||= hint;
+        }
+      });
+    } catch (err) {
+      error = err instanceof TypeError ? '连不上服务器，请检查网络' : (err as Error).message;
+      input ||= hint;
+    } finally {
+      generating = false;
+      ghostwriting = false;
+    }
+  }
+
   function replaceBeat(beat: Beat) {
     if (!story) return;
     story.beats = story.beats.map((b) => (b.id === beat.id ? beat : b));
@@ -376,7 +406,7 @@
         chapters={story.chapters}
         beats={story.beats}
         {streaming}
-        {generating}
+        generating={generating && !ghostwriting}
         {rewriteSeq}
         {extendId}
         {truncatedId}
@@ -403,6 +433,7 @@
     empty={!story || story.beats.length === 0}
     onsubmit={() => write(input)}
     onstop={() => api.stopGeneration()}
+    onimpersonate={impersonate}
   />
 </main>
 

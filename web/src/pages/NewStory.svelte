@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import type { Character, CharacterKind, Pov } from '../../../shared/types.ts';
   import { STYLE_TAGS, styleTag } from '../../../shared/styles.ts';
+import { greetingText } from '../../../shared/stcard.ts';
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
   import { draft } from '../lib/draft.svelte.ts';
@@ -42,6 +43,14 @@
   const characters = $derived(library.filter((c) => c.kind === 'character'));
   const persona = $derived(personas.find((p) => p.id === d.protagonistId) ?? null);
   const chosen = $derived(d.characterIds.map((id) => characters.find((c) => c.id === id)).filter((c) => !!c));
+
+  // The one chosen character's greeting, as it would open the story ('' when unusable).
+  const greeting = $derived.by(() => {
+    if (chosen.length !== 1) return '';
+    const user = d.pov === 'second' ? '你' : d.pov === 'first' ? '我' : (persona?.name ?? '主角');
+    return greetingText(chosen[0].firstMessage, chosen[0].name, user);
+  });
+  const greets = $derived(!!greeting && d.useGreeting && !d.opening.trim());
 
   const titles = ['这是一个什么故事？', '你是谁？', '谁会出场？', '用什么笔调？', '从哪里开始？'];
   const povs: { key: Pov; label: string; example: string }[] = [
@@ -130,6 +139,7 @@
         pov: d.pov,
         opening: d.opening,
         world: d.world?.entries ?? [],
+        useGreeting: d.useGreeting,
       });
       resetStoryDraft();
       autostart.storyId = id;
@@ -250,14 +260,27 @@
     {:else}
       <label>
         <span>开场场景</span>
-        <textarea id="story-opening" bind:value={d.opening} rows="3" placeholder="雨夜，旧港区码头。留空则自动安排"></textarea>
+        <textarea
+          id="story-opening"
+          bind:value={d.opening}
+          rows="3"
+          placeholder={greets ? `留空则用${chosen[0].name}的开场白开场` : '雨夜，旧港区码头。留空则自动安排'}
+        ></textarea>
       </label>
+      {#if greeting && !d.opening.trim()}
+        <label class="check">
+          <input type="checkbox" bind:checked={d.useGreeting} />
+          <span>用{chosen[0].name}角色卡里的开场白开场</span>
+        </label>
+        {#if d.useGreeting}<p class="greeting">{greeting.slice(0, 120)}{greeting.length > 120 ? '……' : ''}</p>{/if}
+      {/if}
       <dl class="review">
         <dt>故事</dt><dd>{d.title}</dd>
         <dt>你</dt><dd>{persona?.name ?? (d.protagonist.trim() || '未设定')}</dd>
         <dt>出场</dt><dd>{chosen.map((c) => c.name).join('、') || '只有你'}</dd>
         <dt>风格</dt><dd>{tagLabels || '未选'}{d.style ? `；${d.style}` : ''}</dd>
         <dt>视角</dt><dd>{povs.find((p) => p.key === d.pov)?.label}</dd>
+        <dt>开场</dt><dd>{d.opening.trim() || (greets ? `${chosen[0].name}的开场白` : '由 AI 安排')}</dd>
       </dl>
     {/if}
 
@@ -347,7 +370,7 @@
     font-size: 13px;
     color: var(--mute);
   }
-  input,
+  input:not([type='checkbox']),
   textarea {
     width: 100%;
     font: 16px/1.6 var(--sans);
@@ -428,6 +451,30 @@
     border-radius: 12px;
     color: var(--accent);
     font-size: 13px;
+  }
+  .check {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+    align-items: flex-start;
+    font-size: 14px;
+  }
+  .check input {
+    flex: none;
+    margin: 3px 0 0;
+    accent-color: var(--accent);
+  }
+  .check span {
+    font-size: 14px;
+    color: var(--ink);
+  }
+  .greeting {
+    margin: 0;
+    padding: 10px 12px;
+    border-left: 2px solid var(--accent-line);
+    font: 14px/1.8 var(--serif);
+    color: var(--mute);
+    white-space: pre-line;
   }
   .world {
     display: flex;

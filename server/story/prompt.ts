@@ -81,6 +81,25 @@ export interface PromptOptions {
   beforeSeq?: number;
   // Continue this beat: it becomes the start of the answer.
   extend?: Beat;
+  // Write the protagonist's next move for the reader (SillyTavern's Impersonate), optionally
+  // following the reader's hint. Not set: write the story.
+  impersonate?: { hint: string };
+}
+
+// Asks for the reader's next move instead of the story's next beat.
+function impersonation(story: StoryDetail, hint: string): string {
+  const who = story.pov === 'third' ? selfName(story) : '主角';
+  return [
+    `（暂停叙述。这一次替读者写下${who}接下来的行动或对白。）`,
+    hint && `读者的想法：${hint}`,
+    `要求：
+- 只写${who}自己做的事、说的话，一到三句，不超过 100 字。
+- 不写其他角色的反应，不推进后面的情节。
+- 模仿读者之前输入的写法和人称；没有先例时用第一人称"我"。
+- 只输出这段行动或对白本身。`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 // The beats the prompt continues from: everything before a rewrite, or up to a continued beat.
@@ -163,7 +182,12 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
       turns.push({ role: 'assistant', content: beat.text });
     }
   }
-  if (turns[turns.length - 1].role === 'assistant') turns.push({ role: 'user', content: CONTINUE });
+  if (opts.impersonate) {
+    const ask = impersonation(story, opts.impersonate.hint.trim());
+    const last = turns[turns.length - 1];
+    if (last.role === 'user' && history.length > 0) last.content += `\n\n${ask}`;
+    else turns.push({ role: 'user', content: ask });
+  } else if (turns[turns.length - 1].role === 'assistant') turns.push({ role: 'user', content: CONTINUE });
 
   // The note goes right before the last turn.
   const note = noteFor(omitted);

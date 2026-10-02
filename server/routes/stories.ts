@@ -4,19 +4,42 @@ import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
 import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
-import { buildPrompt, tidy, trimIncomplete, worldScanText } from '../story/prompt.ts';
+import { buildPrompt, tidy, trimIncomplete, worldScanText, type PromptOptions } from '../story/prompt.ts';
 import * as world from '../world/repo.ts';
 import { activate, lastUsed } from '../world/scan.ts';
 import * as memory from '../memory/repo.ts';
 import { memoryStatus, scheduleMemory } from '../memory/worker.ts';
 import { createFromInput } from '../story/create.ts';
-import type { Beat, GenEvent, NewStoryInput, Pov, StoryPatch, StoryState } from '../../shared/types.ts';
+import type { Beat, GenEvent, ImpersonateEvent, NewStoryInput, Pov, StoryPatch, StoryState } from '../../shared/types.ts';
 
 // Upper bound for one beat. The prompt asks for at most about 600 characters, which fits well within it.
 const MAX_BEAT_TOKENS = 800;
 
+// Upper bound for a "替我写" suggestion; the prompt asks for at most 100 characters.
+const MAX_IMPERSONATE_TOKENS = 200;
+
+// The prompt for the next beat (or a rewrite, continuation or 替我写), with memory and world book.
+function promptFor(storyId: number, opts: PromptOptions): string {
+  const story = repo.getStory(storyId)!;
+  const before = opts.beforeSeq ?? (opts.extend ? opts.extend.seq + 1 : undefined);
+  const synopsis = memory.latestSynopsis(storyId, before);
+  const settings = world.getSettings(storyId);
+  const lore = activate(world.listEntries(storyId), settings, worldScanText(story, settings.scanDepth, opts));
+  lastUsed.set(storyId, [...lore.constant, ...lore.triggered].map((e) => e.id));
+  return buildPrompt(
+    story,
+    {
+      state: memory.latestState(storyId, before)?.state ?? null,
+      synopsis: synopsis.text,
+      synopsisUpto: synopsis.upto,
+      world: lore,
+    },
+    opts,
+  );
+}
+
 // The story currently being written, so it can be stopped.
-let running: { stopped: boolean; storyId: number } | null = null;
+let running: { stopped: boolean; storyId: number; impersonating?: boolean } | null = null;
 export const isWriting = () => running !== null;
 
 type IdParams = { Params: { id: string } };
@@ -52,6 +75,7 @@ export async function storyRoutes(app: FastifyInstance) {
       pov,
       opening: b.opening ?? '',
       world: Array.isArray(b.world) ? b.world.slice(0, 2000) : [],
+      useGreeting: b.useGreeting !== false,
     });
     return { id };
   });
@@ -98,7 +122,8 @@ export async function storyRoutes(app: FastifyInstance) {
   });
 
   // Which story is being written right now, if any.
-  app.get('/api/generation', () => ({ storyId: running?.storyId ?? null }));
+  // (A 替我写 in progress is not reported: nothing will be saved for the page to pick up.)
+  app.get('/api/generation', () => ({ storyId: running && !running.impersonating ? running.storyId : null }));
 
   app.post('/api/generation/stop', async () => {
     if (running) {
@@ -152,23 +177,7 @@ export async function storyRoutes(app: FastifyInstance) {
 
       await withGpu(async () => {
         if (job.stopped) return;
-        const before = opts.rewrite?.seq ?? (opts.extend ? opts.extend.seq + 1 : undefined);
-        const synopsis = memory.latestSynopsis(storyId, before);
-        const story = repo.getStory(storyId)!;
-        const promptOpts = { beforeSeq: opts.rewrite?.seq, extend: opts.extend };
-        const settings = world.getSettings(storyId);
-        const lore = activate(world.listEntries(storyId), settings, worldScanText(story, settings.scanDepth, promptOpts));
-        lastUsed.set(storyId, [...lore.constant, ...lore.triggered].map((e) => e.id));
-        const prompt = buildPrompt(
-          story,
-          {
-            state: memory.latestState(storyId, before)?.state ?? null,
-            synopsis: synopsis.text,
-            synopsisUpto: synopsis.upto,
-            world: lore,
-          },
-          promptOpts,
-        );
+        const prompt = promptFor(storyId, { beforeSeq: opts.rewrite?.seq, extend: opts.extend });
         for await (const chunk of kobold.stream(prompt, { maxLength: MAX_BEAT_TOKENS, stop: STOP })) {
           if (chunk.text) {
             text += chunk.text;
@@ -209,6 +218,51 @@ export async function storyRoutes(app: FastifyInstance) {
     if (beat.author !== 'ai') return reply.code(400).send({ error: '只能重新生成故事正文' });
     if (running) return busy(reply);
     await stream(reply, storyId, { rewrite: beat });
+  });
+
+  // 替我写: streams a suggested move for the protagonist. Nothing is saved; it lands in the reader's
+  // input box to edit and send. Leaving the page drops it.
+  app.post<IdParams & { Body: { hint?: string } }>('/api/stories/:id/impersonate', async (req, reply) => {
+    const storyId = Number(req.params.id);
+    const story = repo.getStory(storyId);
+    if (!story) return notFound(reply);
+    if (!story.beats.some((b) => b.author === 'ai')) return reply.code(400).send({ error: '先写出开场，再让 AI 替你写' });
+    if (running) return busy(reply);
+    const job = { stopped: false, storyId, impersonating: true };
+    running = job;
+    reply.hijack();
+    reply.raw.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache' });
+    const send = (e: ImpersonateEvent) => {
+      if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(`data: ${JSON.stringify(e)}\n\n`);
+    };
+    reply.raw.on('close', () => {
+      if (running === job && !reply.raw.writableEnded) {
+        job.stopped = true;
+        kobold.abort();
+      }
+    });
+    let text = '';
+    let truncated = false;
+    try {
+      await withGpu(async () => {
+        if (job.stopped) return;
+        const prompt = promptFor(storyId, { impersonate: { hint: String(req.body?.hint ?? '').slice(0, 500) } });
+        for await (const chunk of kobold.stream(prompt, { maxLength: MAX_IMPERSONATE_TOKENS, stop: STOP })) {
+          if (chunk.text) {
+            text += chunk.text;
+            send({ type: 'token', text: chunk.text });
+          }
+          if (chunk.finishReason === 'length') truncated = true;
+        }
+      });
+      if (truncated) text = trimIncomplete(text);
+      send({ type: 'done', text: tidy(text) });
+    } catch (err) {
+      send({ type: 'error', message: friendlyError(err) });
+    } finally {
+      running = null;
+      if (!reply.raw.destroyed) reply.raw.end();
+    }
   });
 
   app.post<BeatParams>('/api/stories/:id/beats/:beatId/continue', async (req, reply) => {

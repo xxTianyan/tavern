@@ -15,6 +15,7 @@ import type {
   CharacterInput,
   CharacterKind,
   GenEvent,
+  ImpersonateEvent,
   ModelStatus,
   NewStoryInput,
   StoryDetail,
@@ -91,7 +92,7 @@ export function savePosition(id: number, beatId: number | null, para = 0): void 
 }
 
 // Reads a stream of server events, calling onEvent for each.
-async function streamEvents(url: string, body: unknown, onEvent: (e: GenEvent) => void): Promise<void> {
+async function streamEvents<E = GenEvent>(url: string, body: unknown, onEvent: (e: E) => void): Promise<void> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -112,6 +113,10 @@ async function streamEvents(url: string, body: unknown, onEvent: (e: GenEvent) =
     }
   }
 }
+
+// 替我写: streams a suggested move for the protagonist. Nothing is saved.
+export const impersonate = (id: number, hint: string, onEvent: (e: ImpersonateEvent) => void) =>
+  streamEvents<ImpersonateEvent>(`/api/stories/${id}/impersonate`, { hint }, onEvent);
 
 // Writes the next beat.
 export const writeBeat = (id: number, input: string, onEvent: (e: GenEvent) => void) =>

@@ -14,6 +14,8 @@ export interface StoryDraft {
   opening: string;
   // A world book picked in step 1.
   world: { name: string; entries: WorldEntryInput[] } | null;
+  // With one character and no opening: start from the card's greeting.
+  useGreeting: boolean;
 }
 
 const KEY = 'yimeng.storyDraft';
@@ -31,6 +33,7 @@ function blank(): StoryDraft {
     pov: 'second',
     opening: '',
     world: null,
+    useGreeting: true,
   };
 }
 

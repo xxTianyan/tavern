@@ -81,6 +81,9 @@ export interface NewStoryInput {
   opening: string;
   // A world book imported while creating the story.
   world?: WorldEntryInput[];
+  // With one character and no opening given: open with the card's greeting (SillyTavern's first
+  // message) instead of having the AI write one. Defaults to true.
+  useGreeting?: boolean;
 }
 
 export interface StoryPatch {
@@ -117,6 +120,12 @@ export type GenEvent =
   | { type: 'user'; beat: Beat }
   | { type: 'token'; text: string }
   | { type: 'done'; beat: Beat | null; stopped: boolean; removedAfter?: number; truncated?: boolean }
+  | { type: 'error'; message: string };
+
+// Events while writing a 替我写 suggestion.
+export type ImpersonateEvent =
+  | { type: 'token'; text: string }
+  | { type: 'done'; text: string }
   | { type: 'error'; message: string };
 
 // ---------- characters ----------

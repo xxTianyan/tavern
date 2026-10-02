@@ -244,3 +244,16 @@ export function fieldsToCard(f: CharacterFields, base?: StCard | null): StCard {
     },
   };
 }
+
+// A card greeting as story text: macros filled in, roleplay *action* markers dropped, one blank line
+// between paragraphs. Returns '' for a greeting still in a foreign language.
+export function greetingText(text: string, char: string, user: string): string {
+  const filled = text.replace(/\{\{char\}\}/gi, char).replace(/\{\{user\}\}/gi, user).replace(/\*/g, '');
+  if (/[A-Za-z]/.test(filled)) return '';
+  return filled
+    .replace(/\r/g, '')
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join('\n\n');
+}

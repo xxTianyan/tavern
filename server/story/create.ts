@@ -2,6 +2,7 @@
 import { getCard, getCharacter } from '../characters/repo.ts';
 import { addEntries } from '../world/repo.ts';
 import { parseWorldBook } from '../../shared/worldbook.ts';
+import { greetingText } from '../../shared/stcard.ts';
 import { fullText } from '../characters/ai.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { objectGrammar } from '../llm/grammar.ts';
@@ -9,7 +10,7 @@ import { kobold } from '../llm/model.ts';
 import { chatml, STOP } from '../llm/qwen.ts';
 import { styleInstructions } from '../../shared/styles.ts';
 import type { Character, NewStoryInput, Pov, StoryCharacter, WorldEntryInput } from '../../shared/types.ts';
-import { createStory, type StorySeed } from './repo.ts';
+import { addBeat, addVersion, createStory, showVersion, type StorySeed } from './repo.ts';
 
 // The text the model sees for a character. The full text already lists the age; the brief may not.
 function cardText(c: Character): string {
@@ -78,16 +79,37 @@ export async function createFromInput(input: NewStoryInput): Promise<number> {
     characters: characters.map(snapshot),
   };
   const cast = [selfName(input.pov, persona), ...characters.map((c) => c.name)].join('、');
+  const greetings =
+    characters.length === 1 && !base.opening && input.useGreeting !== false
+      ? greetingsOf(characters[0], selfName(input.pov, persona))
+      : [];
   let chapter = { name: '开端', scene: cast };
   try {
-    const c = await nameFirstChapter(base);
+    const c = await nameFirstChapter(greetings.length > 0 ? { ...base, opening: greetings[0].slice(0, 300) } : base);
     chapter = { name: c.name.trim() || '开端', scene: [c.time, c.place, cast].map((s) => s.trim()).filter(Boolean).join(' · ') };
   } catch (err) {
     console.warn(`章节名生成失败，使用默认值：${(err as Error).message}`);
   }
   const id = createStory({ ...base, chapter });
   addEntries(id, [...(input.world ?? []), ...cardBooks([persona, ...characters])]);
+  // The greeting is the first beat; alternate greetings become its other versions, to swipe through.
+  if (greetings.length > 0) {
+    const beat = addBeat(id, 'ai', greetings[0]);
+    for (const g of greetings.slice(1)) addVersion(id, beat.id, g);
+    if (greetings.length > 1) showVersion(id, beat.id, 0);
+  }
   return id;
+}
+
+// The card's first message and its alternates, as Chinese story text; foreign ones are skipped.
+function greetingsOf(c: Character, user: string): string[] {
+  const card = getCard(c.id) as { data?: { alternate_greetings?: unknown } } | null;
+  const alternates = Array.isArray(card?.data?.alternate_greetings) ? card.data.alternate_greetings : [];
+  const all = [c.firstMessage, ...alternates]
+    .filter((g): g is string => typeof g === 'string')
+    .map((g) => greetingText(g, c.name, user))
+    .filter(Boolean);
+  return [...new Set(all)];
 }
 
 // World books built into the chosen cards come along, as in SillyTavern.

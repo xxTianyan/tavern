@@ -1,10 +1,12 @@
 <script lang="ts">
-  let { value = $bindable(''), generating, empty, onsubmit, onstop }: {
+  let { value = $bindable(''), generating, empty, onsubmit, onstop, onimpersonate }: {
     value: string;
     generating: boolean;
     empty: boolean;
     onsubmit: () => void;
     onstop: () => void;
+    // 替我写: the AI drafts the protagonist's move into the box (following what is typed, if anything).
+    onimpersonate: () => void;
   } = $props();
 
   let field: HTMLTextAreaElement;
@@ -38,6 +40,9 @@
 </script>
 
 <div class="dock">
+  {#if !empty && !generating}
+    <button class="ghostwrite" onclick={onimpersonate} aria-label="替我写：让 AI 写下你接下来的行动，可以先写个大意">替我写</button>
+  {/if}
   <textarea
     bind:this={field}
     bind:value
@@ -92,6 +97,14 @@
   }
   .act:active {
     transform: scale(0.96);
+  }
+  .ghostwrite {
+    flex: none;
+    height: 40px;
+    padding: 0 4px;
+    font-size: 13px;
+    color: var(--accent);
+    white-space: nowrap;
   }
   .act.ghost {
     background: transparent;
