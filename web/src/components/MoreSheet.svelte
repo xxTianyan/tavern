@@ -5,6 +5,7 @@
   import { chineseNumber } from '../../../shared/numerals.ts';
   import { STYLE_TAGS, styleTag } from '../../../shared/styles.ts';
   import * as api from '../lib/api.ts';
+  import { saveFromUrl } from '../lib/files.ts';
   import { autosize } from '../lib/autosize.ts';
   import Sheet from './Sheet.svelte';
 
@@ -16,7 +17,7 @@
     onsaved: (story: StoryDetail) => void;
   } = $props();
 
-  type View = 'menu' | 'settings' | 'state' | 'memory' | 'branches';
+  type View = 'menu' | 'settings' | 'state' | 'memory' | 'branches' | 'export';
   let view = $state<View>('menu');
   let confirming = $state(false);
   let saving = $state(false);
@@ -167,6 +168,18 @@
     if (id !== story.id) go(`/story/${id}`);
   }
 
+  // ----- export -----
+  async function exportAs(kind: 'family' | 'branch' | 'text') {
+    error = '';
+    const query = kind === 'text' ? '?format=text' : kind === 'branch' ? '?branch=1' : '';
+    const name = kind === 'branch' ? `${story.title}·${story.branchName}` : story.title;
+    try {
+      await saveFromUrl(`/api/stories/${story.id}/export${query}`, `${name}.${kind === 'text' ? 'txt' : 'json'}`);
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+
   async function retryMemory() {
     await api.retryMemory(story.id);
     if (memory) memory.failed = null;
@@ -194,6 +207,9 @@
     </button>
     <button class="row" onclick={() => open('branches')}>
       <span>故事分支</span><em>{story.branchCount > 1 ? `${story.branchName} · 共 ${story.branchCount} 条` : '只有主线'}</em>
+    </button>
+    <button class="row" onclick={() => open('export')}>
+      <span>导出</span><em>保存成文件，可以在设置里导入</em>
     </button>
     <div class="row"><span>登场角色</span><em>{story.characters.map((c) => c.name).join('、') || '只有你'}</em></div>
     <div class="row">
@@ -294,6 +310,22 @@
         </div>
       {/each}
     </div>
+  {:else if view === 'export'}
+    <div class="head">
+      <h2>导出</h2>
+      <p>故事文件包含设定、角色、正文的所有版本和记忆，可以在"设置"里导入，换一台电脑也能接着写。</p>
+    </div>
+    <button class="row" onclick={() => exportAs('family')}>
+      <span>导出整个故事</span><em>{story.branchCount > 1 ? `包含全部 ${story.branchCount} 条分支` : '故事文件'}</em>
+    </button>
+    {#if story.branchCount > 1}
+      <button class="row" onclick={() => exportAs('branch')}>
+        <span>只导出这条分支</span><em>{story.branchName} · 导入后成为独立的故事</em>
+      </button>
+    {/if}
+    <button class="row" onclick={() => exportAs('text')}>
+      <span>导出为文本</span><em>{story.branchCount > 1 ? `${story.branchName}的正文` : '只有正文'}，方便在别处阅读</em>
+    </button>
   {:else}
     <div class="head">
       <h2>前情提要</h2>
@@ -324,19 +356,21 @@
     {#if error}<p class="error">{error}</p>{/if}
     <div class="actions">
       <button class="back" onclick={() => (view = 'menu')}>返回</button>
-      <button
-        class="save"
-        disabled={saving}
-        onclick={view === 'settings'
-          ? saveSettings
-          : view === 'state'
-            ? saveStateDraft
-            : view === 'branches'
-              ? saveBranches
-              : saveMemoryDraft}
-      >
-        {saving ? '正在保存……' : '保存'}
-      </button>
+      {#if view !== 'export'}
+        <button
+          class="save"
+          disabled={saving}
+          onclick={view === 'settings'
+            ? saveSettings
+            : view === 'state'
+              ? saveStateDraft
+              : view === 'branches'
+                ? saveBranches
+                : saveMemoryDraft}
+        >
+          {saving ? '正在保存……' : '保存'}
+        </button>
+      {/if}
     </div>
   {/if}
 </Sheet>

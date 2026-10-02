@@ -15,6 +15,7 @@ const MAX_BEAT_TOKENS = 800;
 
 // The story currently being written, so it can be stopped.
 let running: { stopped: boolean } | null = null;
+export const isWriting = () => running !== null;
 
 type IdParams = { Params: { id: string } };
 

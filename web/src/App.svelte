@@ -8,7 +8,7 @@
   import Characters from './pages/Characters.svelte';
   import CharacterEditor from './pages/CharacterEditor.svelte';
   import CharacterGenerate from './pages/CharacterGenerate.svelte';
-  import Placeholder from './pages/Placeholder.svelte';
+  import Settings from './pages/Settings.svelte';
 
   // Opening the app with no address goes straight back to the last story.
   let ready = $state(router.hasHash);
@@ -43,7 +43,7 @@
   {:else if r.name === 'characterGenerate'}
     <CharacterGenerate kind={r.kind} />
   {:else if r.name === 'settings'}
-    <Placeholder />
+    <Settings />
   {:else}
     <Library />
   {/if}

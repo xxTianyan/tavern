@@ -1,4 +1,5 @@
 import type {
+  BackupInfo,
   Beat,
   BranchInfo,
   Chapter,
@@ -121,3 +122,16 @@ export const deleteAfter = (id: number, beatId: number) =>
   json<{ removed: number }>(`/api/stories/${id}/beats/${beatId}/after`, send('DELETE'));
 export const branchAt = (id: number, beatId: number) =>
   json<{ id: number; beatId: number }>(`/api/stories/${id}/branch`, send('POST', { beatId }));
+
+// ---------- export, import and backup ----------
+
+export const importStory = (file: unknown) => json<{ id: number }>('/api/stories/import', send('POST', file));
+export const listBackups = () => json<BackupInfo[]>('/api/backups');
+export const restoreBackupFile = (file: File) =>
+  fetch('/api/backup/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file }).then(
+    async (res) => {
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `恢复失败（${res.status}）`);
+    },
+  );
+export const restoreSavedBackup = (name: string) =>
+  json(`/api/backups/${encodeURIComponent(name)}/restore`, send('POST'));

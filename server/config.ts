@@ -12,7 +12,10 @@ const defaults: Config = {
 };
 
 export const rootDir = fileURLToPath(new URL('..', import.meta.url));
-export const dataDir = fileURLToPath(new URL('../data/', import.meta.url));
+// TAVERN_DATA points at another data folder, e.g. for trying things on a scratch copy.
+export const dataDir = process.env.TAVERN_DATA
+  ? process.env.TAVERN_DATA.replace(/\/?$/, '/')
+  : fileURLToPath(new URL('../data/', import.meta.url));
 
 export function loadConfig(): Config {
   try {

@@ -54,7 +54,7 @@ export interface StorySeed {
   characters: StoryCharacter[];
   chapter: { name: string; scene: string };
 }
-function pickCover(): string {
+export function pickCover(): string {
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM stories').get() as { n: number };
   return COVERS[n % COVERS.length];
 }

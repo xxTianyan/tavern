@@ -32,6 +32,16 @@ export function scheduleMemory(storyId: number): void {
   }, 0);
 }
 
+// True when no story is being worked on; restoring a backup waits for this.
+export function memoryIdle(): boolean {
+  return queued.size === 0;
+}
+
+// Forgets past failures, e.g. after the data was replaced by a backup.
+export function resetMemoryStatus(): void {
+  failures.clear();
+}
+
 export function memoryStatus(storyId: number): { pending: boolean; failed: string | null } {
   return {
     pending: queued.has(storyId) || memory.unprocessedBeat(storyId) !== null,

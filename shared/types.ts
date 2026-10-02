@@ -203,3 +203,51 @@ export interface StoryMemory {
   // Summaries of finished chapters.
   summaries: Summary[];
 }
+
+// ---------- export, import and backup ----------
+
+// A story saved to a file: one story with its branches (or a single branch on its own).
+export interface StoryFile {
+  format: 'yimeng-story';
+  version: 1;
+  exportedAt: string;
+  title: string;
+  cover: string;
+  tags: string[];
+  // The first branch is the main line; the others split off an earlier branch in this list.
+  branches: StoryFileBranch[];
+}
+
+export interface StoryFileBranch {
+  name: string;
+  // Index of the branch this one split off, and the beat it split after.
+  from: { branch: number; seq: number } | null;
+  background: string;
+  style: string;
+  styleTags: string[];
+  pov: Pov;
+  protagonist: string;
+  opening: string;
+  authorNote: string;
+  characters: Omit<StoryCharacter, 'templateId'>[];
+  chapters: { no: number; name: string; scene: string; firstSeq: number }[];
+  beats: {
+    seq: number;
+    author: Author;
+    text: string;
+    // Every version when there is more than one, and which one is shown.
+    versions: string[];
+    version: number;
+    state: StoryState | null;
+    createdAt: string;
+  }[];
+  summaries: { kind: 'synopsis' | 'chapter'; fromSeq: number; toSeq: number; text: string }[];
+  read: { seq: number; para: number } | null;
+}
+
+export interface BackupInfo {
+  name: string;
+  kind: 'auto' | 'before-restore';
+  at: string;
+  size: number;
+}

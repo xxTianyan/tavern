@@ -6,6 +6,8 @@ import { config } from './llm/model.ts';
 import { seedDemo } from './story/repo.ts';
 import { storyRoutes } from './routes/stories.ts';
 import { characterRoutes } from './routes/characters.ts';
+import { backupRoutes } from './routes/backup.ts';
+import { startAutoBackup } from './backup/full.ts';
 
 // Imported cards and avatars arrive as base64 inside JSON.
 const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
@@ -13,12 +15,15 @@ const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
 seedDemo();
 await app.register(storyRoutes);
 await app.register(characterRoutes);
+await app.register(backupRoutes);
 
 const dist = rootDir + 'dist';
 if (existsSync(dist)) {
   await app.register(fastifyStatic, { root: dist });
   app.setNotFoundHandler((_req, reply) => reply.sendFile('index.html'));
 }
+
+startAutoBackup();
 
 await app.listen({ host: '0.0.0.0', port: config.port });
 console.log(`一梦已启动：http://localhost:${config.port}`);
