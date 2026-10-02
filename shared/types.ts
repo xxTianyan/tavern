@@ -1,21 +1,70 @@
 export type Author = 'user' | 'ai';
+export type Pov = 'first' | 'second' | 'third';
 
 export interface Beat {
   id: number;
+  seq: number;
   author: Author;
   text: string;
 }
 
 export interface Chapter {
+  id: number;
   no: number;
   name: string;
   scene: string;
+  firstSeq: number;
 }
 
-export interface StoryView {
+export interface StoryCharacter {
+  name: string;
+  card: string;
+}
+
+// One book on the library shelf.
+export interface StorySummary {
+  id: number;
   title: string;
-  chapter: Chapter;
+  cover: string;
+  tags: string[];
+  favorite: boolean;
+  archived: boolean;
+  chapter: string;
+  lastLine: string;
+  activeAt: string;
+}
+
+export interface StoryDetail {
+  id: number;
+  title: string;
+  background: string;
+  style: string;
+  pov: Pov;
+  protagonist: string;
+  opening: string;
+  tags: string[];
+  characters: StoryCharacter[];
+  chapters: Chapter[];
   beats: Beat[];
+  readBeatId: number | null;
+  readPara: number;
+}
+
+export interface NewStoryInput {
+  title: string;
+  background: string;
+  style: string;
+  pov: Pov;
+  protagonist: string;
+  opening: string;
+  characters: StoryCharacter[];
+}
+
+export interface StoryPatch {
+  title?: string;
+  favorite?: boolean;
+  archived?: boolean;
+  tags?: string[];
 }
 
 export interface ModelStatus {

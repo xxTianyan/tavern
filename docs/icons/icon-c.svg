@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1707" height="1707" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6efe2"/>
+      <stop offset="1" stop-color="#eadfca"/>
+    </linearGradient>
+    <linearGradient id="cover" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6e4f30"/>
+      <stop offset="0.12" stop-color="#8b6640"/>
+      <stop offset="1" stop-color="#7a5835"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <ellipse cx="520" cy="842" rx="230" ry="26" fill="#3b2a1a" opacity="0.12"/>
+  <rect x="318" y="168" width="388" height="660" rx="22" fill="#efe4cf"/>
+  <rect x="300" y="160" width="388" height="660" rx="22" fill="url(#cover)"/>
+  <rect x="300" y="160" width="40" height="660" rx="14" fill="#5d4129" opacity="0.6"/>
+  <rect x="384" y="262" width="236" height="3" fill="#e3c48f" opacity="0.8"/>
+  <rect x="384" y="618" width="236" height="3" fill="#e3c48f" opacity="0.8"/>
+  <text x="502" y="512" text-anchor="middle" font-family="Songti SC" font-weight="900" font-size="190" fill="#f3e3c4">书</text>
+  <path d="M590 160 L590 900 L622 870 L654 900 L654 160 Z" fill="#a3402f"/>
+</svg>

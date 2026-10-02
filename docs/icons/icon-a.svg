@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1707" height="1707" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#3a2d22"/>
+      <stop offset="1" stop-color="#15110d"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#f2c77e" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#f2c77e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f0d29a"/>
+      <stop offset="1" stop-color="#b8894d"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <circle cx="512" cy="360" r="230" fill="url(#glow)"/>
+  <path d="M512 248 C548 300 560 336 540 372 C530 390 494 390 484 372 C464 336 476 300 512 248 Z" fill="#f5cf86"/>
+  <path d="M512 300 C528 326 532 344 522 362 C516 372 508 372 502 362 C492 344 496 326 512 300 Z" fill="#fff1cf"/>
+  <g fill="none" stroke="url(#gold)" stroke-width="22" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M512 520 C430 470 320 462 228 486 L228 760 C320 736 430 744 512 794 Z"/>
+    <path d="M512 520 C594 470 704 462 796 486 L796 760 C704 736 594 744 512 794 Z"/>
+  </g>
+  <g fill="none" stroke="#b8894d" stroke-width="10" stroke-linecap="round" opacity="0.7">
+    <path d="M290 560 C350 548 410 552 460 572"/>
+    <path d="M290 620 C350 608 410 612 460 632"/>
+    <path d="M290 680 C350 668 410 672 460 692"/>
+    <path d="M564 572 C614 552 674 548 734 560"/>
+    <path d="M564 632 C614 612 674 608 734 620"/>
+  </g>
+</svg>

@@ -1,0 +1,233 @@
+import { db, transaction } from '../db/index.ts';
+import { chineseNumber } from '../../shared/numerals.ts';
+import type {
+  Author,
+  Beat,
+  Chapter,
+  NewStoryInput,
+  Pov,
+  StoryDetail,
+  StoryPatch,
+  StorySummary,
+} from '../../shared/types.ts';
+
+interface StoryRow {
+  id: number;
+  title: string;
+  background: string;
+  style: string;
+  pov: Pov;
+  protagonist: string;
+  opening: string;
+  cover: string;
+  tags: string;
+  favorite: number;
+  archived: number;
+  read_beat_id: number | null;
+  read_para: number;
+  active_at: string;
+}
+
+// Spine colors for new books, picked in turn.
+const COVERS = ['#4d5f6e', '#8a4b3c', '#5c6e4f', '#6e5a7a', '#7a6340', '#3f5d78', '#8b5a6b', '#4f6b66'];
+
+const now = () => new Date().toISOString();
+
+
+function pickCover(): string {
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM stories').get() as { n: number };
+  return COVERS[n % COVERS.length];
+}
+
+function storyRow(id: number): StoryRow | undefined {
+  return db.prepare('SELECT * FROM stories WHERE id = ?').get(id) as StoryRow | undefined;
+}
+
+export function listStories(): StorySummary[] {
+  const rows = db.prepare('SELECT * FROM stories ORDER BY active_at DESC').all() as unknown as StoryRow[];
+  const chapterOf = db.prepare('SELECT no, name FROM chapters WHERE story_id = ? ORDER BY no DESC LIMIT 1');
+  const lastAi = db.prepare("SELECT text FROM beats WHERE story_id = ? AND author = 'ai' ORDER BY seq DESC LIMIT 1");
+  return rows.map((r) => {
+    const ch = chapterOf.get(r.id) as { no: number; name: string } | undefined;
+    const last = lastAi.get(r.id) as { text: string } | undefined;
+    const paragraphs = last?.text.split('\n').filter(Boolean) ?? [];
+    return {
+      id: r.id,
+      title: r.title,
+      cover: r.cover,
+      tags: JSON.parse(r.tags),
+      favorite: !!r.favorite,
+      archived: !!r.archived,
+      chapter: ch ? `第${chineseNumber(ch.no)}章 · ${ch.name}` : '',
+      lastLine: paragraphs[paragraphs.length - 1] ?? r.opening,
+      activeAt: r.active_at,
+    };
+  });
+}
+
+export function getStory(id: number): StoryDetail | null {
+  const r = storyRow(id);
+  if (!r) return null;
+  const characters = db
+    .prepare('SELECT name, card FROM story_characters WHERE story_id = ? ORDER BY sort')
+    .all(id) as unknown as StoryDetail['characters'];
+  const chapters = (
+    db.prepare('SELECT id, no, name, scene, first_seq FROM chapters WHERE story_id = ? ORDER BY no').all(id) as unknown as {
+      id: number;
+      no: number;
+      name: string;
+      scene: string;
+      first_seq: number;
+    }[]
+  ).map((c): Chapter => ({ id: c.id, no: c.no, name: c.name, scene: c.scene, firstSeq: c.first_seq }));
+  const beats = db
+    .prepare('SELECT id, seq, author, text FROM beats WHERE story_id = ? ORDER BY seq')
+    .all(id) as unknown as Beat[];
+  return {
+    id: r.id,
+    title: r.title,
+    background: r.background,
+    style: r.style,
+    pov: r.pov,
+    protagonist: r.protagonist,
+    opening: r.opening,
+    tags: JSON.parse(r.tags),
+    characters: characters.map((c) => ({ name: c.name, card: c.card })),
+    chapters,
+    beats: beats.map((b) => ({ id: b.id, seq: b.seq, author: b.author, text: b.text })),
+    readBeatId: r.read_beat_id,
+    readPara: r.read_para,
+  };
+}
+
+export function createStory(input: NewStoryInput): number {
+  return transaction(() => {
+    const t = now();
+    const { lastInsertRowid } = db
+      .prepare(
+        `INSERT INTO stories (title, background, style, pov, protagonist, opening, cover, created_at, active_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(input.title, input.background, input.style, input.pov, input.protagonist, input.opening, pickCover(), t, t);
+    const id = Number(lastInsertRowid);
+    const addChar = db.prepare('INSERT INTO story_characters (story_id, name, card, sort) VALUES (?, ?, ?, ?)');
+    input.characters.forEach((c, i) => addChar.run(id, c.name, c.card, i));
+    const cast = ['你', ...input.characters.map((c) => c.name)].join('、');
+    db.prepare('INSERT INTO chapters (story_id, no, name, scene, first_seq) VALUES (?, 1, ?, ?, 1)').run(id, '开端', cast);
+    return id;
+  });
+}
+
+export function updateStory(id: number, patch: StoryPatch): boolean {
+  const r = storyRow(id);
+  if (!r) return false;
+  db.prepare('UPDATE stories SET title = ?, favorite = ?, archived = ?, tags = ? WHERE id = ?').run(
+    patch.title?.trim() || r.title,
+    patch.favorite === undefined ? r.favorite : Number(patch.favorite),
+    patch.archived === undefined ? r.archived : Number(patch.archived),
+    patch.tags === undefined ? r.tags : JSON.stringify(patch.tags),
+    id,
+  );
+  return true;
+}
+
+export function deleteStory(id: number): boolean {
+  const result = db.prepare('DELETE FROM stories WHERE id = ?').run(id);
+  if (getSetting('lastStoryId') === String(id)) setSetting('lastStoryId', '');
+  return result.changes > 0;
+}
+
+// Copies a story as a new, independent one. With uptoSeq, only beats up to that point are kept
+// (used later for branches).
+export function copyStory(id: number, opts: { title?: string; uptoSeq?: number; sourceBeatId?: number } = {}): number | null {
+  const src = storyRow(id);
+  if (!src) return null;
+  const upto = opts.uptoSeq ?? Number.MAX_SAFE_INTEGER;
+  return transaction(() => {
+    const t = now();
+    const { lastInsertRowid } = db
+      .prepare(
+        `INSERT INTO stories (title, background, style, pov, protagonist, opening, cover, tags,
+           source_story_id, source_beat_id, created_at, active_at)
+         SELECT ?, background, style, pov, protagonist, opening, ?, tags, id, ?, ?, ? FROM stories WHERE id = ?`,
+      )
+      .run(opts.title ?? `${src.title}（副本）`, pickCover(), opts.sourceBeatId ?? null, t, t, id);
+    const newId = Number(lastInsertRowid);
+    db.prepare(
+      `INSERT INTO story_characters (story_id, template_id, name, card, sort)
+       SELECT ?, template_id, name, card, sort FROM story_characters WHERE story_id = ?`,
+    ).run(newId, id);
+    db.prepare(
+      `INSERT INTO chapters (story_id, no, name, scene, first_seq)
+       SELECT ?, no, name, scene, first_seq FROM chapters WHERE story_id = ? AND first_seq <= ?`,
+    ).run(newId, id, Math.max(upto, 1));
+    db.prepare(
+      `INSERT INTO beats (story_id, seq, author, text, created_at)
+       SELECT ?, seq, author, text, created_at FROM beats WHERE story_id = ? AND seq <= ?`,
+    ).run(newId, id, upto);
+    return newId;
+  });
+}
+
+export function clearBeats(id: number): void {
+  transaction(() => {
+    db.prepare('DELETE FROM beats WHERE story_id = ?').run(id);
+    db.prepare('DELETE FROM chapters WHERE story_id = ? AND no > 1').run(id);
+    db.prepare('UPDATE stories SET read_beat_id = NULL, read_para = 0 WHERE id = ?').run(id);
+  });
+}
+
+export function addBeat(storyId: number, author: Author, text: string): Beat {
+  const { next } = db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM beats WHERE story_id = ?').get(storyId) as {
+    next: number;
+  };
+  const t = now();
+  const { lastInsertRowid } = db
+    .prepare('INSERT INTO beats (story_id, seq, author, text, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(storyId, next, author, text, t);
+  db.prepare('UPDATE stories SET active_at = ? WHERE id = ?').run(t, storyId);
+  return { id: Number(lastInsertRowid), seq: next, author, text };
+}
+
+// Remembers where the reader is, and that this is the story to reopen.
+export function markOpened(id: number): void {
+  db.prepare('UPDATE stories SET active_at = ? WHERE id = ?').run(now(), id);
+  setSetting('lastStoryId', String(id));
+}
+
+export function setReadPosition(id: number, beatId: number | null, para: number): void {
+  db.prepare('UPDATE stories SET read_beat_id = ?, read_para = ? WHERE id = ?').run(beatId, para, id);
+}
+
+export function getSetting(key: string): string | null {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+  return row?.value ?? null;
+}
+
+export function setSetting(key: string, value: string): void {
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(
+    key,
+    value,
+  );
+}
+
+export function seedDemo(): void {
+  const { n } = db.prepare('SELECT COUNT(*) AS n FROM stories').get() as { n: number };
+  if (n > 0 || getSetting('seeded')) return;
+  createStory({
+    title: '雾港',
+    background:
+      '民国风格的虚构港口城市"雾港"。码头、货栈、茶楼与租界交错，情报在黑市里流通。你在寻找三年前失踪的哥哥，线索指向一个叫沈既白的情报商。',
+    style: '文艺、悬疑。克制，留白，注重环境和细节描写，对白简短。',
+    pov: 'second',
+    protagonist: '二十六岁，报馆校对员，外表温和，心思缜密，不擅长说谎。',
+    opening: '雨夜，旧港区码头。你按约定来见沈既白，但来晚了一刻钟。',
+    characters: [
+      {
+        name: '沈既白',
+        card: '三十二岁，男，雾港码头的情报商。话少，冷淡，说话常带半分嘲讽；记仇，也记恩。习惯在栏杆上按灭香烟。知道一些关于你哥哥的事，但不会轻易开口。',
+      },
+    ],
+  });
+  setSetting('seeded', '1');
+}

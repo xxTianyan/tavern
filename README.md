@@ -6,7 +6,9 @@
 - 技术方案：[TECH_DESIGN.md](TECH_DESIGN.md)
 - 设计总览：[docs/design-overview.html](docs/design-overview.html)
 
-当前进度：第 1 步，最小原型（单个演示故事，只存在内存里，重启服务后清空）。
+当前进度：第 2 步完成。故事库、新建故事（临时的单页表单）、正文保存、打开 App 回到上次读到的段落。
+
+数据保存在 `data/tavern.db`（SQLite），备份时复制整个 `data/` 目录即可。
 
 ## 需要
 

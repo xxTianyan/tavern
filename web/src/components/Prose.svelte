@@ -1,39 +1,52 @@
 <script lang="ts">
   import type { Beat, Chapter } from '../../../shared/types.ts';
+  import { chineseNumber } from '../../../shared/numerals.ts';
 
-  let { chapter, beats, streaming, generating }: {
-    chapter: Chapter;
+  let { chapters, beats, streaming, generating }: {
+    chapters: Chapter[];
     beats: Beat[];
     streaming: string;
     generating: boolean;
   } = $props();
 
   const paragraphs = (text: string) => text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
-  const numerals = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
-  const chapterNo = $derived(numerals[chapter.no] ?? String(chapter.no));
+
+  const startsAt = $derived(new Map(chapters.map((c) => [c.firstSeq, c])));
+  const lastSeq = $derived(beats.length ? beats[beats.length - 1].seq : 0);
+  // Chapters that have begun but have no text yet (e.g. a brand-new story).
+  const pending = $derived(chapters.filter((c) => c.firstSeq > lastSeq));
+  const live = $derived(paragraphs(streaming));
 </script>
 
-<article class="prose">
+{#snippet header(c: Chapter)}
   <header class="chapter">
-    <p class="no">第 {chapterNo} 章</p>
-    <h1>{chapter.name}</h1>
-    <p class="scene">{chapter.scene}</p>
+    <p class="no">第 {chineseNumber(c.no)} 章</p>
+    <h1>{c.name}</h1>
+    <p class="scene">{c.scene}</p>
     <p class="orn" aria-hidden="true">· · ·</p>
   </header>
+{/snippet}
 
+<article class="prose">
   {#each beats as beat (beat.id)}
-    {#if beat.author === 'user'}
-      <p class="me">{beat.text}</p>
-    {:else}
-      {#each paragraphs(beat.text) as p}
-        <p class="para">{p}</p>
-      {/each}
-    {/if}
+    {@const chapter = startsAt.get(beat.seq)}
+    {#if chapter}{@render header(chapter)}{/if}
+    <div class="beat" data-beat-id={beat.id}>
+      {#if beat.author === 'user'}
+        <p class="me">{beat.text}</p>
+      {:else}
+        {#each paragraphs(beat.text) as p}
+          <p class="para">{p}</p>
+        {/each}
+      {/if}
+    </div>
   {/each}
 
+  {#each pending as c (c.id)}{@render header(c)}{/each}
+
   {#if generating}
-    {#each paragraphs(streaming) as p, i}
-      <p class="para">{p}{#if i === paragraphs(streaming).length - 1}<span class="caret"></span>{/if}</p>
+    {#each live as p, i}
+      <p class="para">{p}{#if i === live.length - 1}<span class="caret"></span>{/if}</p>
     {:else}
       <p class="para"><span class="caret"></span></p>
     {/each}

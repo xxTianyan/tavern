@@ -1,0 +1,59 @@
+// Each entry upgrades the schema by one version. Never edit a shipped entry; append a new one.
+export const migrations: string[] = [
+  `
+  CREATE TABLE stories (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    background TEXT NOT NULL DEFAULT '',
+    style TEXT NOT NULL DEFAULT '',
+    pov TEXT NOT NULL DEFAULT 'second',
+    protagonist TEXT NOT NULL DEFAULT '',
+    opening TEXT NOT NULL DEFAULT '',
+    cover TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '[]',
+    favorite INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    source_story_id INTEGER,
+    source_beat_id INTEGER,
+    read_beat_id INTEGER,
+    created_at TEXT NOT NULL,
+    active_at TEXT NOT NULL
+  );
+
+  CREATE TABLE story_characters (
+    id INTEGER PRIMARY KEY,
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    template_id INTEGER,
+    name TEXT NOT NULL,
+    card TEXT NOT NULL DEFAULT '',
+    sort INTEGER NOT NULL DEFAULT 0
+  );
+
+  CREATE TABLE chapters (
+    id INTEGER PRIMARY KEY,
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    no INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    scene TEXT NOT NULL DEFAULT '',
+    first_seq INTEGER NOT NULL
+  );
+
+  CREATE TABLE beats (
+    id INTEGER PRIMARY KEY,
+    story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    author TEXT NOT NULL CHECK (author IN ('user', 'ai')),
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (story_id, seq)
+  );
+
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
+  `
+  ALTER TABLE stories ADD COLUMN read_para INTEGER NOT NULL DEFAULT 0;
+  `,
+];
