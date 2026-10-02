@@ -9,11 +9,22 @@
   import CharacterEditor from './pages/CharacterEditor.svelte';
   import CharacterGenerate from './pages/CharacterGenerate.svelte';
   import Settings from './pages/Settings.svelte';
+  import Login from './pages/Login.svelte';
+  import { auth } from './lib/auth.svelte.ts';
 
   // Opening the app with no address goes straight back to the last story.
-  let ready = $state(router.hasHash);
+  let ready = $state(false);
   onMount(async () => {
-    if (ready) return;
+    try {
+      auth.state = (await api.getAuth()).state;
+    } catch {
+      // Unreachable server: let the pages show the connection error.
+      auth.state = 'ok';
+    }
+    if (auth.state !== 'ok' || router.hasHash) {
+      ready = true;
+      return;
+    }
     try {
       const { lastStoryId } = await api.getApp();
       if (lastStoryId) {
@@ -29,7 +40,9 @@
   const r = $derived(router.route);
 </script>
 
-{#if ready}
+{#if auth.state === 'login' || auth.state === 'setup'}
+  <Login mode={auth.state} />
+{:else if ready}
   {#if r.name === 'story'}
     {#key r.id}<StoryPage id={r.id} />{/key}
   {:else if r.name === 'new'}

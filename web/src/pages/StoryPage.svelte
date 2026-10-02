@@ -4,6 +4,7 @@
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
   import { autostart, pendingAction } from '../lib/storyDraft.svelte.ts';
+  import { pageBusy } from '../lib/update.ts';
   import Prose from '../components/Prose.svelte';
   import BeatSheet, { type BeatAction, type BeatMode } from '../components/BeatSheet.svelte';
   import Dock from '../components/Dock.svelte';
@@ -12,7 +13,24 @@
   let { id }: { id: number } = $props();
 
   let story = $state<StoryDetail | null>(null);
-  let input = $state('');
+  // What the reader is typing survives leaving the page (iOS may reload a backgrounded app).
+  const inputKey = `input:${id}`;
+  let input = $state(readInput());
+  function readInput(): string {
+    try {
+      return localStorage.getItem(inputKey) ?? '';
+    } catch {
+      return '';
+    }
+  }
+  $effect(() => {
+    try {
+      if (input) localStorage.setItem(inputKey, input);
+      else localStorage.removeItem(inputKey);
+    } catch {
+      // Private mode: just not remembered.
+    }
+  });
   let streaming = $state('');
   let generating = $state(false);
   let error = $state('');
@@ -26,6 +44,39 @@
   let status = $state<ModelStatus | null>(null);
   let scroller: HTMLElement;
 
+  $effect(() => {
+    pageBusy.value = generating || editingId !== null;
+  });
+  onDestroy(() => (pageBusy.value = false));
+
+  // The server keeps writing when the connection drops (on iPhone, usually from switching apps).
+  // Waits for it to finish and loads what it saved. Throws if the server cannot be reached.
+  async function catchUp() {
+    while ((await api.getGeneration()).storyId === id) await new Promise((r) => setTimeout(r, 1500));
+    const end = nearBottom();
+    story = await api.getStory(id);
+    truncatedId = null;
+    await tick();
+    if (end) scroller.scrollTop = scroller.scrollHeight;
+    watchMemory();
+  }
+
+  // A failed stream: a dropped connection is caught up with; anything else is shown.
+  async function recover(err: unknown, again: () => void) {
+    if (err instanceof TypeError) {
+      try {
+        await catchUp();
+        return;
+      } catch {
+        error = '连不上服务器，请检查网络';
+        retry = again;
+        return;
+      }
+    }
+    error = (err as Error).message;
+    retry = again;
+  }
+
   onMount(async () => {
     try {
       story = await api.getStory(id);
@@ -35,6 +86,18 @@
     }
     await tick();
     restorePosition();
+    // Reopened while a beat is still being written (e.g. iOS reloaded the page): wait for it.
+    if ((await api.getGeneration().catch(() => null))?.storyId === id) {
+      generating = true;
+      try {
+        await catchUp();
+      } catch {
+        // Shown as not writing; the reader can try again.
+      } finally {
+        generating = false;
+      }
+      return;
+    }
     // A story that was just created writes its opening straight away.
     if (autostart.storyId === id && story.beats.length === 0) {
       autostart.storyId = 0;
@@ -134,10 +197,9 @@
       });
       watchMemory();
     } catch (err) {
-      error = (err as Error).message;
+      await recover(err, () => write(text));
       // The text never reached the server, so give it back.
-      if (text && !story.beats.some((b) => b.author === 'user' && b.text === text.trim())) input = text;
-      retry = () => write(text);
+      if (text && story && !story.beats.some((b) => b.author === 'user' && b.text === text.trim())) input = text;
     } finally {
       generating = false;
       streaming = '';
@@ -178,8 +240,7 @@
       });
       watchMemory();
     } catch (err) {
-      error = (err as Error).message;
-      retry = () => regenerate(beat);
+      await recover(err, () => regenerate(beat));
     } finally {
       generating = false;
       rewriteSeq = null;
@@ -211,8 +272,7 @@
       });
       watchMemory();
     } catch (err) {
-      error = (err as Error).message;
-      retry = () => extend(beat);
+      await recover(err, () => extend(beat));
     } finally {
       generating = false;
       extendId = null;

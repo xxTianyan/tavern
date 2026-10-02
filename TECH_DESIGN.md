@@ -162,20 +162,27 @@ KoboldCpp 会复用和上一次请求相同的提示词前缀，以减少重复�
 ## 8. iPhone 适配
 
 - `apple-mobile-web-app-capable` 等 meta 标签，添加到主屏幕后全屏打开。iOS 在 HTTP 下同样支持这种方式。
-- `viewport-fit=cover` 加 `env(safe-area-inset-*)`，适配刘海和底部横条。
+- `viewport-fit=cover` 加 `env(safe-area-inset-*)`，适配刘海和底部横条。`maximum-scale=1` 防止点输入框时页面自动放大（双指缩放仍可用）。
 - 高度使用 `100dvh`，并用 `visualViewport` 处理键盘弹出时输入栏的位置。
-- 正文使用系统宋体；配色跟随系统深浅色设置，也可以手动指定。
+- 正文使用系统宋体；配色默认跟随系统深浅色，也可以在设置里固定为纸书或夜读（存在本机 `localStorage`，`<html data-theme>` 覆盖媒体查询，同时改 `theme-color`）。
+- **切到别的 App**：iOS 会断开后台页面的连接，甚至重新载入页面。所以服务端在读者断开后继续把这一段写完并保存（只有"停止"按钮会中止）。前端在流断开（`TypeError`）时，或打开故事页时发现服务端正在写这个故事（`GET /api/generation`），就显示"停止"状态并轮询，写完后重新载入故事。输入框里没发出去的文字按故事存在 `localStorage`，页面被重新载入也不会丢。
+- **新版本**：`vite build` 生成一个构建号，打进前端（`__BUILD_ID__`），同时写到 `dist/version.json`，服务端用 `GET /api/version` 返回。页面回到前台时比较两者，不同就刷新；正在生成、正在编辑或者停在新建故事、角色编辑这些有未保存表单的页面时，等下次回到前台再刷新。开发模式不检查。
 
 ## 9. 安全
 
-- Tavern 监听 `0.0.0.0`，在局域网内可以访问；首次启动时设置访问密码，之后用 Cookie 保持登录。
+- Tavern 监听 `0.0.0.0`，在局域网内可以访问。所有 `/api/` 请求（除了登录相关和 `/api/version`）都要求登录；页面本身和脚本是公开的，里面没有数据。
+- 密码和登录状态存在 `data/auth.json`（scrypt 加盐哈希；登录令牌只存 sha256），不放进数据库，所以完整备份不会带走密码，恢复备份也不会把人登出。
+- 第一次从其他设备打开时设置密码，之后用 Cookie（HttpOnly，一年）保持登录。改密码会让其他设备全部重新登录。密码输错等待 1 秒，减慢猜测。
+- 运行 Tavern 的电脑本机访问（回环地址）不需要密码。开发时 Vite 代理用 `X-Forwarded-For` 转发手机的地址（只看代理追加的最后一项），手机经由 5173 端口访问仍需要密码。
+- 忘记密码：在那台电脑上运行 `npm run reset-password`。
 - 部署后 KoboldCpp 只需要被本机访问。开发期间需要让 Mac 能访问它（Windows 防火墙放行 5001 端口）。
 
 ## 10. 开发和部署
 
 - 开发：在 Mac 上运行 `npm run dev`，前端热更新；`data/config.json` 中的 `koboldUrl` 填 Windows 的局域网 IP。
-- 同步：用 git 管理代码，Windows 上拉取最新版本。
-- 部署：在 Windows 上运行 `npm run build`，然后 `npm start`。之后可以用任务计划程序设置开机自启。
+- 部署：Windows 上运行 `windows\setup.ps1`（安装依赖、打包、生成 `config.json`、防火墙放行端口、登录时自动启动的计划任务并立即启动）。计划任务通过 `start-hidden.vbs` 无窗口运行 `start.bat`；`start.bat` 循环运行服务端，退出后 3 秒重启，日志写到 `data\server.log`。
+- 更新：`windows\update.bat` 拉取代码、安装依赖、打包，然后按 `data\server.pid` 结束服务端，由 `start.bat` 用新代码重启；手机回到前台时自动刷新。`stop.bat` 先放一个 `data\stop` 标记再结束服务端，`start.bat` 看到标记就不再重启。
+- Windows 脚本在 `.gitattributes` 中固定为 CRLF 换行（批处理标签在 LF 下可能失效）；`setup.ps1` 带 UTF-8 BOM，否则 Windows PowerShell 5.1 会读错中文。
 
 ## 11. 开发顺序
 

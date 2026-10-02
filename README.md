@@ -6,9 +6,9 @@
 - 技术方案：[TECH_DESIGN.md](TECH_DESIGN.md)
 - 设计总览：[docs/design-overview.html](docs/design-overview.html)
 
-当前进度：第 6 步完成。在前几步的基础上，加入了剧情状态、前情提要、章节回顾、自动分章、作者备注和接着写。
+当前进度：第 8 步完成。可以部署到 Windows，用访问密码保护，iPhone 添加到主屏幕后全屏使用。
 
-数据保存在运行 Tavern 的那台电脑的 `data/` 目录里：`tavern.db`（SQLite 数据库）和 `avatars/`（角色头像）。这个目录不进 git，备份时复制整个 `data/` 目录即可。
+数据保存在运行 Tavern 的那台电脑的 `data/` 目录里：`tavern.db`（SQLite 数据库）、`avatars/`（角色头像）、`backups/`（每日自动备份）、`auth.json`（访问密码）和 `config.json`（本机设置）。这个目录不进 git。在"设置"页可以下载完整备份和恢复。
 
 ## 需要
 
@@ -38,13 +38,32 @@ npm run dev
 
 电脑打开 http://localhost:5173 。iPhone 打开终端里 `Network:` 那一行的地址（例如 http://192.168.0.102:5173 ）。
 
-## 在 Windows 上运行
+## 部署到 Windows
 
-```bash
-git pull
-npm install
-npm run build
-npm start
-```
+1. 安装 [Node.js](https://nodejs.org) 24 LTS 和 [Git](https://git-scm.com)。
+2. 取得代码（仓库是私有的，需要登录 GitHub）：
 
-iPhone 打开 `http://Windows的IP:8000` ，在 Safari 里点"分享 → 添加到主屏幕"，之后从主屏幕图标打开就是全屏。
+   ```bat
+   git clone https://github.com/xxTianyan/tavern.git
+   cd tavern
+   ```
+
+3. 运行安装脚本（会弹出管理员确认，用来在防火墙放行端口）：
+
+   ```bat
+   powershell -ExecutionPolicy Bypass -File windows\setup.ps1
+   ```
+
+   它会安装依赖、打包前端、创建 `data\config.json`（模型地址 `http://127.0.0.1:5001`）、放行端口 8000、设置登录后自动在后台启动，并立即启动。最后显示手机要打开的地址。
+
+4. iPhone 用 Safari 打开那个地址（例如 `http://192.168.0.104:8000`），第一次打开时设置访问密码，然后点"分享 → 添加到主屏幕"。
+5. 把 Mac 上的数据搬过来：在 Mac 的"设置"页下载完整备份，在 iPhone 或 Windows 上打开一梦的"设置"页，选"从备份文件恢复"。
+
+KoboldCpp 需要另外启动（也可以放进"启动"文件夹）。
+
+### 日常维护
+
+- 更新到新版本：双击 `windows\update.bat`。手机回到一梦时会自动刷新。
+- 停止：双击 `windows\stop.bat`。重新启动：双击 `windows\start.bat`，或者注销后重新登录。
+- 运行日志：`data\server.log`。
+- 忘记访问密码：在这台电脑上运行 `npm run reset-password`，再用手机重新设置。这台电脑自己打开一梦（`http://localhost:8000`）不需要密码。

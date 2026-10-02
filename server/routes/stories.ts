@@ -14,7 +14,7 @@ import type { Beat, GenEvent, NewStoryInput, Pov, StoryPatch, StoryState } from 
 const MAX_BEAT_TOKENS = 800;
 
 // The story currently being written, so it can be stopped.
-let running: { stopped: boolean } | null = null;
+let running: { stopped: boolean; storyId: number } | null = null;
 export const isWriting = () => running !== null;
 
 type IdParams = { Params: { id: string } };
@@ -94,6 +94,9 @@ export async function storyRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  // Which story is being written right now, if any.
+  app.get('/api/generation', () => ({ storyId: running?.storyId ?? null }));
+
   app.post('/api/generation/stop', async () => {
     if (running) {
       running.stopped = true;
@@ -109,7 +112,7 @@ export async function storyRoutes(app: FastifyInstance) {
     storyId: number,
     opts: { input?: string; rewrite?: Beat; extend?: Beat },
   ) {
-    const job = { stopped: false };
+    const job = { stopped: false, storyId };
     running = job;
     reply.hijack();
     reply.raw.writeHead(200, {
@@ -117,14 +120,11 @@ export async function storyRoutes(app: FastifyInstance) {
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
     });
-    const send = (e: GenEvent) => reply.raw.write(`data: ${JSON.stringify(e)}\n\n`);
-    // The response closing before we end it means the reader went away.
-    reply.raw.on('close', () => {
-      if (running === job && !reply.raw.writableEnded) {
-        job.stopped = true;
-        kobold.abort();
-      }
-    });
+    // The reader may leave mid-beat (on iPhone, switching apps drops the connection). Writing goes
+    // on and the beat is saved; the page picks it up when it comes back.
+    const send = (e: GenEvent) => {
+      if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(`data: ${JSON.stringify(e)}\n\n`);
+    };
 
     // Saves what was written. A rewrite replaces the beat (as a new version) and drops what followed it;
     // a continuation is saved as a new version of the beat with the new text appended.
@@ -174,7 +174,7 @@ export async function storyRoutes(app: FastifyInstance) {
       send({ type: 'error', message: friendlyError(err) });
     } finally {
       running = null;
-      reply.raw.end();
+      if (!reply.raw.destroyed) reply.raw.end();
       scheduleMemory(storyId);
     }
   }

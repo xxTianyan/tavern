@@ -1,4 +1,4 @@
-/* 纸书（日间）is the default; 夜读 follows the system dark mode. */
+/* 纸书（日间）is the default. */
 :root {
   --bg: #f3ecdf;
   --ink: #3b342b;
@@ -20,8 +20,9 @@
   color-scheme: light;
 }
 
+/* 夜读: with the system in dark mode unless 纸书 was picked, or when picked in settings. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --bg: #17161a;
     --ink: #d9d4ca;
     --mute: #7d776d;
@@ -36,6 +37,22 @@
     --danger: #d98a7d;
     color-scheme: dark;
   }
+}
+
+:root[data-theme='dark'] {
+  --bg: #17161a;
+  --ink: #d9d4ca;
+  --mute: #7d776d;
+  --line: #2c2a30;
+  --accent: #c9a36a;
+  --accent-line: #6b5a3e;
+  --sheet: #1f1e23;
+  --field: #222127;
+  --on-accent: #17161a;
+  --highlight: #2a2620;
+  --scrim: rgba(0, 0, 0, 0.5);
+  --danger: #d98a7d;
+  color-scheme: dark;
 }
 
 * {

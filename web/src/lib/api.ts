@@ -17,13 +17,22 @@ import type {
   StoryPatch,
   StorySummary,
 } from '../../../shared/types.ts';
+import { auth } from './auth.svelte.ts';
+
+// Throws the server's message for a failed response. A 401 means this device needs the password,
+// which switches the app to the sign-in page.
+async function fail(res: Response, fallback = '请求失败'): Promise<never> {
+  const body = await res.json().catch(() => null);
+  if (res.status === 401 && body?.auth) auth.state = body.auth;
+  throw new Error(body?.error ?? `${fallback}（${res.status}）`);
+}
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
     headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
   });
-  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `请求失败（${res.status}）`);
+  if (!res.ok) await fail(res);
   return res.json();
 }
 
@@ -31,6 +40,15 @@ const send = (method: string, body?: unknown): RequestInit => ({
   method,
   body: body === undefined ? undefined : JSON.stringify(body),
 });
+
+export type AuthState = 'ok' | 'login' | 'setup';
+export const getAuth = () => json<{ state: AuthState; local: boolean; hasPassword: boolean; min: number }>('/api/auth');
+export const setupPassword = (password: string) => json('/api/auth/setup', send('POST', { password }));
+export const login = (password: string) => json('/api/auth/login', send('POST', { password }));
+export const changePassword = (current: string, password: string) =>
+  json('/api/auth/password', send('PUT', { current, password }));
+export const getVersion = () => json<{ id: string }>('/api/version');
+export const getGeneration = () => json<{ storyId: number | null }>('/api/generation');
 
 export const getApp = () => json<{ lastStoryId: number | null }>('/api/app');
 export const getStatus = () => json<ModelStatus>('/api/status');
@@ -75,10 +93,7 @@ async function streamEvents(url: string, body: unknown, onEvent: (e: GenEvent) =
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  if (!res.ok || !res.body) {
-    const msg = (await res.json().catch(() => null))?.error ?? `请求失败（${res.status}）`;
-    throw new Error(msg);
-  }
+  if (!res.ok || !res.body) await fail(res);
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';
   for (;;) {
@@ -130,7 +145,7 @@ export const listBackups = () => json<BackupInfo[]>('/api/backups');
 export const restoreBackupFile = (file: File) =>
   fetch('/api/backup/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file }).then(
     async (res) => {
-      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `恢复失败（${res.status}）`);
+      if (!res.ok) await fail(res, '恢复失败');
     },
   );
 export const restoreSavedBackup = (name: string) =>

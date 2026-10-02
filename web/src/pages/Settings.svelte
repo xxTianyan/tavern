@@ -4,6 +4,7 @@
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
   import { saveFromUrl } from '../lib/files.ts';
+  import { getTheme, setTheme, type Theme } from '../lib/theme.ts';
   import TabBar from '../components/TabBar.svelte';
 
   let backups = $state<BackupInfo[]>([]);
@@ -12,6 +13,8 @@
   let busy = $state('');
   let error = $state('');
   let done = $state('');
+  // Which section the messages above belong to.
+  let msgAt = $state<'password' | 'data'>('data');
   // What is waiting for "确认恢复": a file picked from the phone, or a backup kept on the computer.
   let pending = $state<{ file: File } | { saved: BackupInfo } | null>(null);
 
@@ -24,7 +27,39 @@
   }
   onMount(load);
 
-  async function task(label: string, fn: () => Promise<void>) {
+  // ----- 配色 -----
+  let theme = $state<Theme>(getTheme());
+  const themes: { key: Theme; label: string }[] = [
+    { key: 'system', label: '跟随系统' },
+    { key: 'light', label: '纸书' },
+    { key: 'dark', label: '夜读' },
+  ];
+  function pickTheme(t: Theme) {
+    theme = t;
+    setTheme(t);
+  }
+
+  // ----- 访问密码 -----
+  let changing = $state(false);
+  let current = $state('');
+  let next = $state('');
+  let again = $state('');
+  function savePassword(e: SubmitEvent) {
+    e.preventDefault();
+    msgAt = 'password';
+    done = '';
+    if (next.length < 4) return (error = '新密码至少 4 位');
+    if (next !== again) return (error = '两次输入的新密码不一样');
+    task('正在保存……', async () => {
+      await api.changePassword(current, next);
+      changing = false;
+      current = next = again = '';
+      done = '密码已修改。其他设备需要用新密码重新进入。';
+    }, 'password');
+  }
+
+  async function task(label: string, fn: () => Promise<void>, at: 'password' | 'data' = 'data') {
+    msgAt = at;
     busy = label;
     error = '';
     done = '';
@@ -95,6 +130,14 @@
   const kindLabel: Record<BackupInfo['kind'], string> = { auto: '每日自动备份', 'before-restore': '恢复前的数据' };
 </script>
 
+{#snippet messages(at: 'password' | 'data')}
+  {#if msgAt === at}
+    {#if busy}<p class="status">{busy}</p>{/if}
+    {#if done}<p class="status">{done}</p>{/if}
+    {#if error}<p class="error">{error}</p>{/if}
+  {/if}
+{/snippet}
+
 {#snippet confirm(what: string)}
   <div class="confirm">
     <p>{what}？现在的全部故事和角色会被替换。恢复前会自动保存一份现在的数据，万一恢复错了还能找回。</p>
@@ -108,6 +151,36 @@
 <main>
   <div class="scroll">
     <h1>设置</h1>
+
+    <section>
+      <h2>配色</h2>
+      <div class="chips">
+        {#each themes as t (t.key)}
+          <button class="chip" class:on={theme === t.key} onclick={() => pickTheme(t.key)}>{t.label}</button>
+        {/each}
+      </div>
+    </section>
+
+    <section>
+      <h2>访问密码</h2>
+      <p class="lead">家里的其他设备需要输入密码才能打开一梦。运行一梦的电脑本身不需要。</p>
+      {#if changing}
+        <form class="password" onsubmit={savePassword}>
+          <input id="pw-current" type="password" autocomplete="current-password" placeholder="原密码" bind:value={current} />
+          <input id="pw-next" type="password" autocomplete="new-password" placeholder="新密码" bind:value={next} />
+          <input id="pw-again" type="password" autocomplete="new-password" placeholder="再输入一次新密码" bind:value={again} />
+          <div class="buttons">
+            <button type="button" onclick={() => (changing = false)}>取消</button>
+            <button type="submit" class="primary" disabled={!!busy || !next}>保存</button>
+          </div>
+        </form>
+      {:else}
+        <button class="row" onclick={() => ((changing = true), (error = ''), (done = ''))}>
+          <span>修改密码</span><em>修改后其他设备要重新输入</em>
+        </button>
+      {/if}
+      {@render messages('password')}
+    </section>
 
     <section>
       <h2>导入故事</h2>
@@ -129,9 +202,7 @@
       {#if pending && 'file' in pending}{@render confirm(`用"${pending.file.name}"恢复`)}{/if}
     </section>
 
-    {#if busy}<p class="status">{busy}</p>{/if}
-    {#if done}<p class="status">{done}</p>{/if}
-    {#if error}<p class="error">{error}</p>{/if}
+    {@render messages('data')}
 
     <section>
       <h2>电脑上保存的备份</h2>
@@ -148,8 +219,6 @@
         <p class="lead">还没有备份。</p>
       {/each}
     </section>
-
-    <p class="later">访问密码和配色会在之后的版本加入。</p>
   </div>
   <TabBar active="settings" />
 </main>
@@ -261,9 +330,44 @@
     font-size: 14px;
     color: var(--danger);
   }
-  .later {
-    margin-top: 32px;
-    font-size: 13px;
+  .chips {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .chip {
+    padding: 6px 14px;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    font-size: 14px;
+  }
+  .chip.on {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .password {
+    display: grid;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .password input {
+    width: 100%;
+    font: 16px var(--sans);
+    color: var(--ink);
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 12px;
+    outline: none;
+    -webkit-appearance: none;
+  }
+  .password ::placeholder {
     color: var(--mute);
+  }
+  .buttons .primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
   }
 </style>
