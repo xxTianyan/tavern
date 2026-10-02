@@ -8,7 +8,8 @@ import { chatml, STOP } from '../llm/qwen.ts';
 const str = '"\\"" ([^"\\\\\\n] | "\\\\" ["\\\\/nt])* "\\""';
 const key = (name: string) => `"\\"${name}\\":" ws str`;
 // Ages are limited to 20-99 so every candidate is an adult.
-const CANDIDATE_GRAMMAR = `root ::= "{" ws ${key('name')} "," ws ${key('gender')} "," ws "\\"age\\":" ws age "," ws ${[
+// Gender is free-form but must be written in Chinese characters (女、男、不详……).
+const CANDIDATE_GRAMMAR = `root ::= "{" ws ${key('name')} "," ws "\\"gender\\":" ws gender "," ws "\\"age\\":" ws age "," ws ${[
   'summary',
   'appearance',
   'personality',
@@ -19,6 +20,7 @@ const CANDIDATE_GRAMMAR = `root ::= "{" ws ${key('name')} "," ws ${key('gender')
   .join(' "," ws ')} ws "}"
 str ::= ${str}
 age ::= [2-9] [0-9]
+gender ::= "\\"" [一-鿿]{1,6} "\\""
 ws ::= [ \\t\\n]*`;
 
 export async function brainstorm(idea: string, kind: CharacterKind, avoid: string[]): Promise<CharacterCandidate> {
@@ -27,6 +29,7 @@ export async function brainstorm(idea: string, kind: CharacterKind, avoid: strin
 要求：
 - 角色必须是成年人，年龄 20 岁以上。
 - 默认用中文名字；只有描述明确是外国背景时才用外文名。
+- gender：用中文写，例如"女""男"。
 - summary：一句话简介，30 字以内。
 - appearance：外貌，60 字以内。
 - personality：性格，60 字以内，要有矛盾和层次。
@@ -43,7 +46,13 @@ export async function brainstorm(idea: string, kind: CharacterKind, avoid: strin
   );
   const c = JSON.parse(text) as CharacterCandidate;
   if (!(c.age >= 18)) throw new Error('生成的角色不是成年人');
-  return c;
+  return { ...c, gender: chineseGender(c.gender) };
+}
+
+const GENDER_WORDS: Record<string, string> = { female: '女', woman: '女', f: '女', male: '男', man: '男', m: '男' };
+
+export function chineseGender(g: string): string {
+  return GENDER_WORDS[g.trim().toLowerCase()] ?? g.trim();
 }
 
 // Cards longer than this get a condensed version for the model.
