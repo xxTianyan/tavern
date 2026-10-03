@@ -23,12 +23,13 @@ export interface StreamChunk {
 export type Samplers = Record<string, number | string[]>;
 
 // Samplers for story prose (beats and 替我写), after SillyTavern users' usual creative-writing setup.
-// With the plain temperature/top_p setup a 9B model keeps picking its favourite phrases, so beats
-// read alike. Min-P cuts only the implausible tail, which lets the temperature go up; DRY penalises
-// repeating a run of words from earlier text; XTC sometimes drops the most obvious choices.
+// Min-P cuts only the implausible tail; DRY penalises repeating a run of words from earlier text.
+// Long-run tests (18 beats) settled the rest: plain temperature/top_p let a 9B model copy whole
+// paragraphs from earlier beats, while temperature 1.0 with XTC drifted into nonsense (a realistic
+// mystery turned supernatural). 0.8 with Min-P and DRY and no XTC stayed coherent.
 // data/config.json's "samplers" overrides these field by field.
 export const PROSE_SAMPLERS: Samplers = {
-  temperature: 1.0,
+  temperature: 0.8,
   top_p: 1,
   min_p: 0.05,
   rep_pen: 1.03,
@@ -38,8 +39,6 @@ export const PROSE_SAMPLERS: Samplers = {
   dry_penalty_last_n: 4096,
   // DRY never matches across these, so short shared runs like a newline or a quote mark aren't punished.
   dry_sequence_breakers: ['\n', '：', '“', '”', '「', '」'],
-  xtc_threshold: 0.1,
-  xtc_probability: 0.4,
 };
 
 const GENKEY = 'tavern';
