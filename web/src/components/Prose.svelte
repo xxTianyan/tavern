@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Beat, Chapter } from '../../../shared/types.ts';
   import { chineseNumber } from '../../../shared/numerals.ts';
+  import { parseInput } from '../../../shared/input.ts';
   import { longpress } from '../lib/longpress.ts';
   import { autosize } from '../lib/autosize.ts';
 
@@ -84,7 +85,11 @@
         use:longpress={() => !generating && onpress(beat)}
       >
         {#if beat.author === 'user'}
-          <p class="me">{beat.text}</p>
+          <p class="me">
+            {#each parseInput(beat.text) as part}
+              {#if part.kind === 'direct'}<span class="direct">（{part.text}）</span>{:else}{part.text}{/if}
+            {/each}
+          </p>
         {:else if generating && beat.id === extendId}
           {@const all = paragraphs(beat.text + streaming)}
           {#each all as p, i}
@@ -184,6 +189,9 @@
     color: var(--accent);
     font-size: 0.88em;
     line-height: 1.85;
+  }
+  .direct {
+    color: var(--mute);
   }
   .more {
     display: block;

@@ -7,6 +7,7 @@
 import { chatml, type Turn } from '../llm/qwen.ts';
 import { estimateTokens } from '../llm/tokens.ts';
 import { chineseNumber } from '../../shared/numerals.ts';
+import { parseInput, withoutDirections } from '../../shared/input.ts';
 import type { Beat, Pov, StoryCharacter, StoryDetail, StoryState, StyleFields, WorldEntry } from '../../shared/types.ts';
 import type { Activated } from '../world/scan.ts';
 
@@ -30,7 +31,7 @@ function rules(pov: Pov): string {
 - 每次只写一个叙事节拍：不超过 500 字（对白多时自然段可以多，总字数不变），完成一个动作、一轮对话或一个小事件，在自然的停顿处结束。
 - 你负责旁白、环境和所有配角。不要替主角做重大决定，也不要替主角说关键台词；需要主角选择时，停在那里。
 - 角色按剧情需要登场，不要把所有角色挤进同一场戏。标着"尚未登场"的角色，等剧情自然需要时再引入，一次只引入一个。
-- 读者的输入是主角的行动或对白，接着它往下写，不要复述。读者可能用任何人称输入，续写时统一成上面的视角。
+- 读者的输入标着"行动""说"和"读者的安排"。行动和说的话都是主角的，接着它往下写，不要复述；读者可能用任何人称输入，续写时统一成上面的视角。读者的安排是读者希望接下来发生的事，不是主角的行动：照着安排写出情节，但不要把安排的话写进正文。
 - 用简体中文叙述，语言风格和前文保持一致；外国人名、地名和外文用语都用中文写出。
 - 只输出正文。不要标题、不要编号、不要解释、不要提问读者。
 - 未成年角色不涉及任何性相关的内容。`;
@@ -60,9 +61,29 @@ export function selfName(story: StoryDetail): string {
   return story.protagonist.match(/名字：(.+)/)?.[1].trim() || '主角';
 }
 
-// A beat as plain text, with the reader's input marked.
+// The reader's input as the narrator sees it: each part labelled, so a small model doesn't have to
+// guess whose words they are or mistake a direction for the protagonist's move (shared/input.ts).
+export function inputText(story: StoryDetail, text: string, directions = true): string {
+  const who = story.pov === 'third' ? selfName(story) : '主角';
+  return parseInput(text)
+    .filter((p) => directions || p.kind !== 'direct')
+    .map((p) =>
+      p.kind === 'act' ? `${who}的行动：${p.text}` : p.kind === 'say' ? `${who}说：${p.text}` : `读者的安排：${p.text}`,
+    )
+    .join('\n');
+}
+
+// A beat as plain text for the background summaries, with the reader's input marked. Directions
+// are left out: they are not events, and the beat after them shows what came of them.
 export function beatText(story: StoryDetail, beat: Beat): string {
-  return beat.author === 'user' ? `（${selfName(story)}的行动）${beat.text}` : beat.text;
+  return beat.author === 'user' ? inputText(story, beat.text, false) : beat.text;
+}
+
+// A beat as it reads in a plain-text book.
+export function bookText(story: StoryDetail, beat: Beat): string {
+  if (beat.author !== 'user') return beat.text;
+  const text = withoutDirections(beat.text);
+  return text && `（${selfName(story)}的行动）${text}`;
 }
 
 // SillyTavern card macros.
@@ -144,6 +165,7 @@ function impersonation(story: StoryDetail, hint: string): string {
     `要求：
 - 只写${who}自己做的事、说的话，一到三句，不超过 100 字。
 - 不写其他角色的反应，不推进后面的情节。
+- 动作直接写，${who}说的话放在双引号“”里，不要用括号。
 - 模仿读者之前输入的写法和人称；没有先例时用第一人称"我"。
 - 只输出这段行动或对白本身。`,
   ]
@@ -233,7 +255,7 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
   for (const beat of history) {
     const last = turns[turns.length - 1];
     if (beat.author === 'user') {
-      turns.push({ role: 'user', content: beat.text });
+      turns.push({ role: 'user', content: inputText(story, beat.text) || CONTINUE });
     } else {
       if (last.role === 'assistant') turns.push({ role: 'user', content: CONTINUE });
       turns.push({ role: 'assistant', content: beat.text });

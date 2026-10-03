@@ -48,8 +48,8 @@
     bind:value
     id="beat-input"
     rows="1"
-    placeholder="接下来……"
-    aria-label="你的行动或对白"
+    placeholder="动作 · “台词” · （安排）"
+    aria-label="你的行动或对白：动作直接写，台词加引号，想让接下来发生的事写在括号里"
     onkeydown={keydown}
   ></textarea>
   <button class="act" class:ghost={generating} onclick={act}>{label}</button>

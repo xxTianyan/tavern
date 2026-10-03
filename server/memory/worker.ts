@@ -61,7 +61,7 @@ function tail(beats: Beat[], budget: number): Beat[] {
   return out;
 }
 
-const join = (story: StoryDetail, beats: Beat[]) => beats.map((b) => beatText(story, b)).join('\n\n');
+const join = (story: StoryDetail, beats: Beat[]) => beats.map((b) => beatText(story, b)).filter(Boolean).join('\n\n');
 
 function chapterAt(story: StoryDetail, seq: number): Chapter {
   return [...story.chapters].reverse().find((c) => c.firstSeq <= seq) ?? story.chapters[0];

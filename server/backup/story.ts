@@ -2,7 +2,7 @@
 // chapters, every version of every beat, and the memory built from them.
 import { db, transaction } from '../db/index.ts';
 import { chineseNumber } from '../../shared/numerals.ts';
-import { beatText } from '../story/prompt.ts';
+import { bookText } from '../story/prompt.ts';
 import { getStory, pickCover } from '../story/repo.ts';
 import { addEntries, cleanEntry, cleanSettings, getSettings, listEntries, saveSettings } from '../world/repo.ts';
 import { cleanFields } from '../styles/repo.ts';
@@ -294,7 +294,7 @@ export function storyText(id: number): string | null {
     const end = story.chapters[i + 1]?.firstSeq ?? Number.MAX_SAFE_INTEGER;
     lines.push('', '', `第${chineseNumber(ch.no)}章${ch.name ? ` · ${ch.name}` : ''}`, '');
     for (const b of story.beats.filter((b) => b.seq >= ch.firstSeq && b.seq < end)) {
-      for (const p of beatText(story, b).split('\n').filter((p) => p.trim())) lines.push(`　　${p.trim()}`);
+      for (const p of bookText(story, b).split('\n').filter((p) => p.trim())) lines.push(`　　${p.trim()}`);
     }
   }
   return lines.join('\n') + '\n';
