@@ -10,18 +10,22 @@ import { storyRoutes } from './routes/stories.ts';
 import { characterRoutes } from './routes/characters.ts';
 import { backupRoutes } from './routes/backup.ts';
 import { worldRoutes } from './routes/world.ts';
+import { styleRoutes } from './routes/styles.ts';
+import { seedBuiltinStyles } from './styles/repo.ts';
 import { startAutoBackup } from './backup/full.ts';
 
 // Imported cards and avatars arrive as base64 inside JSON.
 const app = Fastify({ logger: { level: 'warn' }, bodyLimit: 20 * 1024 * 1024 });
 
 seedDemo();
+seedBuiltinStyles();
 app.addHook('onRequest', passwordCheck);
 await app.register(authRoutes);
 await app.register(storyRoutes);
 await app.register(characterRoutes);
 await app.register(backupRoutes);
 await app.register(worldRoutes);
+await app.register(styleRoutes);
 
 const dist = rootDir + 'dist';
 if (existsSync(dist)) {

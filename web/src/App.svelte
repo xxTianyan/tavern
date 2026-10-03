@@ -9,6 +9,8 @@
   import CharacterEditor from './pages/CharacterEditor.svelte';
   import CharacterGenerate from './pages/CharacterGenerate.svelte';
   import Settings from './pages/Settings.svelte';
+  import Styles from './pages/Styles.svelte';
+  import StyleEditor from './pages/StyleEditor.svelte';
   import Login from './pages/Login.svelte';
   import { auth } from './lib/auth.svelte.ts';
 
@@ -55,6 +57,12 @@
     <CharacterEditor kind={r.kind} />
   {:else if r.name === 'characterGenerate'}
     <CharacterGenerate kind={r.kind} />
+  {:else if r.name === 'styles'}
+    <Styles />
+  {:else if r.name === 'style'}
+    {#key r.id}<StyleEditor id={r.id} />{/key}
+  {:else if r.name === 'styleNew'}
+    <StyleEditor ai={r.ai} />
   {:else if r.name === 'settings'}
     <Settings />
   {:else}

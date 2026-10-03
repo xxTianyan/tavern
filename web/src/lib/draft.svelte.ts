@@ -1,4 +1,4 @@
-import type { Character, CharacterInput } from '../../../shared/types.ts';
+import type { Character, CharacterInput, Style } from '../../../shared/types.ts';
 
 export const draft = $state<{
   // A character waiting to be reviewed in the editor (from an import or a generated candidate).
@@ -7,4 +7,6 @@ export const draft = $state<{
   returnTo: string | null;
   // The character just saved on behalf of that flow.
   created: Character | null;
-}>({ value: null, returnTo: null, created: null });
+  // The style just saved on behalf of that flow.
+  createdStyle: Style | null;
+}>({ value: null, returnTo: null, created: null, createdStyle: null });

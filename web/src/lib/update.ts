@@ -5,7 +5,7 @@ import { router } from './router.svelte.ts';
 export const pageBusy = { value: false };
 
 // Pages with nothing unsaved besides what they keep themselves.
-const SAFE = new Set(['library', 'story', 'characters', 'settings']);
+const SAFE = new Set(['library', 'story', 'characters', 'styles', 'settings']);
 
 // When the app comes back to the foreground, picks up a newer build if one was installed.
 export function watchForUpdates(): void {

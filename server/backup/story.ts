@@ -5,14 +5,14 @@ import { chineseNumber } from '../../shared/numerals.ts';
 import { beatText } from '../story/prompt.ts';
 import { getStory, pickCover } from '../story/repo.ts';
 import { addEntries, cleanEntry, cleanSettings, getSettings, listEntries, saveSettings } from '../world/repo.ts';
-import type { Author, Pov, StoryFile, StoryFileBranch, StoryState } from '../../shared/types.ts';
+import { cleanFields } from '../styles/repo.ts';
+import type { Author, Pov, StoryFile, StoryFileBranch, StoryState, StyleFields } from '../../shared/types.ts';
 
 interface Row {
   id: number;
   title: string;
   background: string;
-  style: string;
-  style_tags: string;
+  style_json: string;
   pov: Pov;
   protagonist: string;
   opening: string;
@@ -59,8 +59,7 @@ function branchOf(r: Row, from: StoryFileBranch['from']): StoryFileBranch {
     name: r.branch_name,
     from,
     background: r.background,
-    style: r.style,
-    styleTags: JSON.parse(r.style_tags),
+    writingStyle: r.style_json ? JSON.parse(r.style_json) : null,
     pov: r.pov,
     protagonist: r.protagonist,
     opening: r.opening,
@@ -130,6 +129,13 @@ function cleanState(v: unknown): StoryState | null {
   };
 }
 
+// Files from before styles have none.
+function cleanStyle(v: unknown): StyleFields | null {
+  if (!v || typeof v !== 'object') return null;
+  const s = cleanFields(v as Partial<StyleFields>);
+  return s.name && s.sample ? s : null;
+}
+
 const bad = () => new Error('这个文件不是一梦导出的故事，或者已经损坏');
 
 // Checks a parsed file and keeps only what we understand.
@@ -165,8 +171,7 @@ function clean(input: unknown): StoryFile {
       name: str(b.name, 40) || (i === 0 ? '主线' : `分支${chineseNumber(i)}`),
       from: from ? { branch: from.branch, seq: from.seq } : null,
       background: str(b.background),
-      style: str(b.style),
-      styleTags: strs(b.styleTags),
+      writingStyle: cleanStyle(b.writingStyle),
       pov: b.pov === 'first' || b.pov === 'third' ? b.pov : 'second',
       protagonist: str(b.protagonist),
       opening: str(b.opening),
@@ -217,9 +222,9 @@ export function importStory(input: unknown): number {
     const ids: number[] = [];
     const beatIds: Map<number, number>[] = [];
     const addStory = db.prepare(
-      `INSERT INTO stories (title, background, style, style_tags, pov, protagonist, opening, author_note, cover, tags,
+      `INSERT INTO stories (title, background, style_json, pov, protagonist, opening, author_note, cover, tags,
          branch_name, source_story_id, source_beat_id, created_at, active_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const addChar = db.prepare(
       'INSERT INTO story_characters (story_id, name, summary, card, example, at_start, sort) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -239,8 +244,7 @@ export function importStory(input: unknown): number {
         addStory.run(
           file.title,
           b.background,
-          b.style,
-          JSON.stringify(b.styleTags),
+          b.writingStyle ? JSON.stringify(b.writingStyle) : '',
           b.pov,
           b.protagonist,
           b.opening,

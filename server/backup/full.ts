@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from '../config.ts';
 import { db, migrate } from '../db/index.ts';
 import { zip, unzip, type ZipEntry } from './zip.ts';
+import { seedBuiltinStyles } from '../styles/repo.ts';
 import type { BackupInfo } from '../../shared/types.ts';
 
 const backupDir = dataDir + 'backups/';
@@ -139,6 +140,8 @@ export function restoreBackup(archive: Buffer): void {
   } finally {
     rmSync(tmp, { force: true });
   }
+  // A backup from before the style library comes back without the shipped styles.
+  seedBuiltinStyles();
 
   // Swap in the pictures after the data is in place.
   const fresh = dataDir + 'avatars-restoring/';

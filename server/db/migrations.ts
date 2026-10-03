@@ -159,4 +159,21 @@ export const migrations: string[] = [
   -- Existing stories keep every character on stage.
   ALTER TABLE story_characters ADD COLUMN at_start INTEGER NOT NULL DEFAULT 1;
   `,
+  `
+  -- The style library. builtin_key marks the shipped styles (it stays after the reader edits one).
+  CREATE TABLE styles (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    tone TEXT NOT NULL DEFAULT '',
+    sample TEXT NOT NULL DEFAULT '',
+    rules TEXT NOT NULL DEFAULT '',
+    pov TEXT NOT NULL DEFAULT 'first',
+    builtin_key TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  -- Each branch keeps its own copy of the chosen style (JSON StyleFields, '' for none). The old
+  -- style and style_tags columns are no longer used.
+  ALTER TABLE stories ADD COLUMN style_json TEXT NOT NULL DEFAULT '';
+  `,
 ];

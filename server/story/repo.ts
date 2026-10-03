@@ -12,14 +12,14 @@ import type {
   StoryDetail,
   StoryPatch,
   StorySummary,
+  StyleFields,
 } from '../../shared/types.ts';
 
 interface StoryRow {
   id: number;
   title: string;
   background: string;
-  style: string;
-  style_tags: string;
+  style_json: string;
   pov: Pov;
   protagonist_id: number | null;
   protagonist: string;
@@ -46,8 +46,7 @@ const now = () => new Date().toISOString();
 export interface StorySeed {
   title: string;
   background: string;
-  style: string;
-  styleTags: string[];
+  writingStyle: StyleFields | null;
   pov: Pov;
   protagonistId: number | null;
   protagonist: string;
@@ -184,8 +183,7 @@ export function getStory(id: number): StoryDetail | null {
     branchCount: familySize(r.root_id),
     title: r.title,
     background: r.background,
-    style: r.style,
-    styleTags: JSON.parse(r.style_tags),
+    writingStyle: r.style_json ? JSON.parse(r.style_json) : null,
     pov: r.pov,
     protagonistId: r.protagonist_id,
     protagonist: r.protagonist,
@@ -212,15 +210,14 @@ export function createStory(seed: StorySeed): number {
     const t = now();
     const { lastInsertRowid } = db
       .prepare(
-        `INSERT INTO stories (title, background, style, style_tags, pov, protagonist_id, protagonist, opening, cover,
+        `INSERT INTO stories (title, background, style_json, pov, protagonist_id, protagonist, opening, cover,
            created_at, active_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         seed.title,
         seed.background,
-        seed.style,
-        JSON.stringify(seed.styleTags),
+        seed.writingStyle ? JSON.stringify(seed.writingStyle) : '',
         seed.pov,
         seed.protagonistId,
         seed.protagonist,
@@ -247,7 +244,8 @@ export function createStory(seed: StorySeed): number {
   });
 }
 
-export function updateStory(id: number, patch: StoryPatch): boolean {
+// The route turns StoryPatch.styleId into the style's copy.
+export function updateStory(id: number, patch: Omit<StoryPatch, 'styleId'> & { writingStyle?: StyleFields }): boolean {
   const r = storyRow(id);
   if (!r) return false;
   transaction(() => {
@@ -260,9 +258,8 @@ export function updateStory(id: number, patch: StoryPatch): boolean {
       r.root_id,
     );
     // Writing settings can differ from branch to branch.
-    db.prepare('UPDATE stories SET style_tags = ?, style = ?, pov = ?, author_note = ?, branch_name = ? WHERE id = ?').run(
-      patch.styleTags === undefined ? r.style_tags : JSON.stringify(patch.styleTags),
-      patch.style === undefined ? r.style : patch.style.trim(),
+    db.prepare('UPDATE stories SET style_json = ?, pov = ?, author_note = ?, branch_name = ? WHERE id = ?').run(
+      patch.writingStyle === undefined ? r.style_json : JSON.stringify(patch.writingStyle),
       patch.pov ?? r.pov,
       patch.authorNote === undefined ? r.author_note : patch.authorNote.trim(),
       patch.branchName?.trim() || r.branch_name,
@@ -309,9 +306,9 @@ export function copyStory(id: number, opts: { branch?: boolean; uptoSeq?: number
     const t = now();
     const { lastInsertRowid } = db
       .prepare(
-        `INSERT INTO stories (title, background, style, style_tags, pov, protagonist_id, protagonist, opening, author_note,
+        `INSERT INTO stories (title, background, style_json, pov, protagonist_id, protagonist, opening, author_note,
            cover, tags, source_story_id, source_beat_id, created_at, active_at)
-         SELECT ?, background, style, style_tags, pov, protagonist_id, protagonist, opening, author_note,
+         SELECT ?, background, style_json, pov, protagonist_id, protagonist, opening, author_note,
            ?, tags, id, ?, ?, ?
          FROM stories WHERE id = ?`,
       )
@@ -463,8 +460,7 @@ export function seedDemo(): void {
     title: '雾港',
     background:
       '民国风格的虚构港口城市"雾港"。码头、货栈、茶楼与租界交错，情报在黑市里流通。你在寻找三年前失踪的哥哥，线索指向一个叫沈既白的情报商。',
-    style: '注重环境和细节描写，对白简短。',
-    styleTags: ['literary', 'mystery'],
+    writingStyle: null,
     pov: 'second',
     protagonistId: null,
     protagonist: '二十六岁，报馆校对员，外表温和，心思缜密，不擅长说谎。',

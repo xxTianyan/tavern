@@ -8,7 +8,7 @@ import { withGpu } from '../llm/gpu.ts';
 import { objectGrammar } from '../llm/grammar.ts';
 import { kobold } from '../llm/model.ts';
 import { chatml, STOP } from '../llm/qwen.ts';
-import { styleInstructions } from '../../shared/styles.ts';
+import { snapshotStyle } from '../styles/repo.ts';
 import type { Character, NewStoryInput, Pov, StoryCharacter, WorldEntryInput } from '../../shared/types.ts';
 import { addBeat, addVersion, createStory, showVersion, type StorySeed } from './repo.ts';
 
@@ -53,7 +53,7 @@ async function nameFirstChapter(seed: Omit<StorySeed, 'chapter'>): Promise<{ nam
     },
     {
       role: 'user',
-      content: `故事：${seed.title}\n背景：${seed.background || '未说明'}\n开场：${seed.opening || '由你决定'}\n写作风格：\n${styleInstructions(seed.styleTags, seed.style)}`,
+      content: `故事：${seed.title}\n背景：${seed.background || '未说明'}\n开场：${seed.opening || '由你决定'}${seed.writingStyle ? `\n文风：${seed.writingStyle.name}。${seed.writingStyle.tone}` : ''}`,
     },
   ]);
   const text = await withGpu(() =>
@@ -76,8 +76,7 @@ export async function createFromInput(input: NewStoryInput): Promise<number> {
   const base = {
     title: input.title.trim(),
     background: input.background.trim(),
-    style: input.style.trim(),
-    styleTags: input.styleTags,
+    writingStyle: snapshotStyle(input.styleId),
     pov: input.pov,
     protagonistId: persona?.id ?? null,
     protagonist: protagonistText(input, persona),

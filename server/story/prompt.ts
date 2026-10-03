@@ -6,9 +6,8 @@
 // short note just before the last turn, where a small model pays the most attention to it.
 import { chatml, type Turn } from '../llm/qwen.ts';
 import { estimateTokens } from '../llm/tokens.ts';
-import { styleInstructions } from '../../shared/styles.ts';
 import { chineseNumber } from '../../shared/numerals.ts';
-import type { Beat, Pov, StoryCharacter, StoryDetail, StoryState, WorldEntry } from '../../shared/types.ts';
+import type { Beat, Pov, StoryCharacter, StoryDetail, StoryState, StyleFields, WorldEntry } from '../../shared/types.ts';
 import type { Activated } from '../world/scan.ts';
 
 // Prompt (without output) stays under this many tokens; the model's context is 32K, but a 9B model
@@ -28,16 +27,31 @@ function rules(pov: Pov): string {
 
 写作规则：
 - ${POV[pov]}
-- 每次只写一个叙事节拍：1～4 个自然段，不超过 600 字，完成一个动作、一轮对话或一个小事件，在自然的停顿处结束。
+- 每次只写一个叙事节拍：不超过 500 字（对白多时自然段可以多，总字数不变），完成一个动作、一轮对话或一个小事件，在自然的停顿处结束。
 - 你负责旁白、环境和所有配角。不要替主角做重大决定，也不要替主角说关键台词；需要主角选择时，停在那里。
 - 角色按剧情需要登场，不要把所有角色挤进同一场戏。标着"尚未登场"的角色，等剧情自然需要时再引入，一次只引入一个。
 - 读者的输入是主角的行动或对白，接着它往下写，不要复述。读者可能用任何人称输入，续写时统一成上面的视角。
-- 用简体中文叙述，语言风格和前文保持一致。只有故事需要时（例如外国角色的一句原话、特定的术语），才少量使用其他语言。
+- 用简体中文叙述，语言风格和前文保持一致；外国人名、地名和外文用语都用中文写出。
 - 只输出正文。不要标题、不要编号、不要解释、不要提问读者。
 - 所有角色都是成年人。`;
 }
 
 const CONTINUE = '（继续）';
+
+// The 文风 section. Samples tend to leak their people, places and props into the story, so the
+// sample is framed as a passage from an unrelated novel. That stops names and props; a memorable
+// plot device can still carry over, which is why samples are kept short.
+function styleSection(s: StyleFields): string {
+  return [
+    `## 文风：${s.name}`,
+    s.tone && `基调：${s.tone}`,
+    '范文：下面是另一部小说里的片段，和本故事毫无关系。它里面的人物、地点、物品和事件在本故事的世界里都不存在，不要提到，也不要改头换面地照搬；只学它的语言：句子的长短和节奏、用词、对白和描写的方式。人名以故事设定为准，人称按写作规则。',
+    `"""\n${s.sample}\n"""`,
+    s.rules && `补充要求：\n${s.rules}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 // What the narrator calls the protagonist.
 export function selfName(story: StoryDetail): string {
@@ -159,7 +173,7 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
   const lore = (entries: WorldEntry[] = []) => entries.map((e) => m(e.content.trim())).join('\n\n');
   const head = [
     rules(story.pov),
-    `## 写作风格\n${styleInstructions(story.styleTags, story.style)}`,
+    story.writingStyle && styleSection(story.writingStyle),
     story.background && `## 故事背景\n${m(story.background)}`,
     memory.world?.constant.length && `## 世界设定\n${lore(memory.world.constant)}`,
     story.protagonist && `## 主角\n${m(story.protagonist)}`,

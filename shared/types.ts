@@ -55,8 +55,8 @@ export interface StoryDetail {
   branchCount: number;
   title: string;
   background: string;
-  style: string;
-  styleTags: string[];
+  // The style chosen for this branch, copied from the library. Null for stories from before styles.
+  writingStyle: StyleFields | null;
   pov: Pov;
   protagonistId: number | null;
   protagonist: string;
@@ -79,8 +79,7 @@ export interface NewStoryInput {
   characterIds: number[];
   // Which of characterIds are there when the story opens; may be none. Missing: all of them.
   openingIds?: number[];
-  styleTags: string[];
-  style: string;
+  styleId: number;
   pov: Pov;
   opening: string;
   // A world book imported while creating the story.
@@ -95,8 +94,8 @@ export interface StoryPatch {
   favorite?: boolean;
   archived?: boolean;
   tags?: string[];
-  styleTags?: string[];
-  style?: string;
+  // Copies this style from the library into the branch.
+  styleId?: number;
   pov?: Pov;
   authorNote?: string;
   branchName?: string;
@@ -238,8 +237,8 @@ export interface StoryFileBranch {
   // Index of the branch this one split off, and the beat it split after.
   from: { branch: number; seq: number } | null;
   background: string;
-  style: string;
-  styleTags: string[];
+  // Missing or null in files from before styles.
+  writingStyle?: StyleFields | null;
   pov: Pov;
   protagonist: string;
   opening: string;
@@ -312,4 +311,33 @@ export interface WorldBook {
   // Entries used for the most recent beat (since the server started).
   lastUsed: number[];
   translating: { done: number; total: number; failed: number } | null;
+}
+
+// ---------- styles ----------
+
+// A writing style: what the prose should sound like. Kept in the style library and copied into
+// each story that uses it.
+export interface StyleFields {
+  name: string;
+  // One sentence on what the world is like, e.g. whether anything supernatural exists.
+  tone: string;
+  // A passage the model imitates: sentence length, rhythm, wording, dialogue.
+  sample: string;
+  // Concrete writing rules, one per line.
+  rules: string;
+  // The point of view a new story switches to when it picks this style.
+  pov: Pov;
+}
+
+export interface Style extends StyleFields {
+  id: number;
+  builtin: boolean;
+  updatedAt: string;
+}
+
+// What "让 AI 写" returns: a draft to review before saving.
+export interface StyleDraft {
+  tone: string;
+  rules: string;
+  sample: string;
 }

@@ -9,6 +9,9 @@ export type Route =
   | { name: 'character'; id: number }
   | { name: 'characterNew'; kind: CharacterKind }
   | { name: 'characterGenerate'; kind: CharacterKind }
+  | { name: 'styles' }
+  | { name: 'style'; id: number }
+  | { name: 'styleNew'; ai: boolean }
   | { name: 'settings' };
 
 const kindOf = (s?: string): CharacterKind => (s === 'persona' ? 'persona' : 'character');
@@ -18,6 +21,11 @@ function parse(hash: string): Route {
   if (a === 'story' && Number(b)) return { name: 'story', id: Number(b) };
   if (a === 'new') return { name: 'new' };
   if (a === 'settings') return { name: 'settings' };
+  if (a === 'styles') {
+    if (b === 'new') return { name: 'styleNew', ai: c === 'ai' };
+    if (Number(b)) return { name: 'style', id: Number(b) };
+    return { name: 'styles' };
+  }
   if (a === 'characters') {
     if (b === 'new') return { name: 'characterNew', kind: kindOf(c) };
     if (b === 'generate') return { name: 'characterGenerate', kind: kindOf(c) };

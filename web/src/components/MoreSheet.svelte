@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { BranchInfo, ModelStatus, Pov, StoryDetail, StoryMemory, StoryState } from '../../../shared/types.ts';
+  import type { BranchInfo, ModelStatus, Pov, StoryDetail, StoryMemory, StoryState, Style } from '../../../shared/types.ts';
   import { go } from '../lib/router.svelte.ts';
   import { chineseNumber } from '../../../shared/numerals.ts';
-  import { STYLE_TAGS, styleTag } from '../../../shared/styles.ts';
   import * as api from '../lib/api.ts';
   import { saveFromUrl } from '../lib/files.ts';
   import { autosize } from '../lib/autosize.ts';
@@ -44,22 +43,22 @@
 
   // ----- settings -----
   let title = $state('');
-  let tags = $state<string[]>([]);
-  let extra = $state('');
+  let styles = $state<Style[]>([]);
+  // A style picked from the library to replace the story's copy; null keeps the copy.
+  let styleId = $state<number | null>(null);
   let pov = $state<Pov>('second');
   let note = $state('');
 
   const chapter = $derived(story.chapters[story.chapters.length - 1]);
   const povLabel: Record<Pov, string> = { second: '第二人称', first: '第一人称', third: '第三人称' };
-  const tagLabels = $derived(story.styleTags.map((k) => styleTag(k)?.label).filter(Boolean).join('、'));
 
   function open(next: View) {
     error = '';
     if (next === 'settings') {
       title = story.title;
-      tags = [...story.styleTags];
-      extra = story.style;
+      styleId = null;
       pov = story.pov;
+      api.listStyles().then((list) => (styles = list), () => (styles = []));
       note = story.authorNote;
     }
     if (next === 'state') stateDraft = structuredClone($state.snapshot(memory?.state) ?? blankState());
@@ -69,10 +68,6 @@
       reviews = (memory?.summaries ?? []).map((s) => ({ ...s }));
     }
     view = next;
-  }
-
-  function toggle(key: string) {
-    tags = tags.includes(key) ? tags.filter((k) => k !== key) : [...tags, key];
   }
 
   async function run(fn: () => Promise<void>) {
@@ -91,8 +86,12 @@
   const saveSettings = () =>
     run(async () => {
       const name = title.trim() || story.title;
-      await api.updateStory(story.id, { title: name, styleTags: tags, style: extra, pov, authorNote: note });
-      onsaved({ ...story, title: name, styleTags: tags, style: extra, pov, authorNote: note.trim() });
+      const picked = styles.find((s) => s.id === styleId);
+      await api.updateStory(story.id, { title: name, styleId: picked?.id, pov, authorNote: note });
+      const writingStyle = picked
+        ? { name: picked.name, tone: picked.tone, sample: picked.sample, rules: picked.rules, pov: picked.pov }
+        : story.writingStyle;
+      onsaved({ ...story, title: name, writingStyle, pov, authorNote: note.trim() });
     });
 
   // ----- state -----
@@ -207,7 +206,7 @@
       <span>世界书</span><em>出现关键词时自动提醒 AI 的设定</em>
     </button>
     <button class="row" onclick={() => open('settings')}>
-      <span>故事设置</span><em>{tagLabels || '未选风格'} · {povLabel[story.pov]}{story.authorNote ? ' · 有作者备注' : ''}</em>
+      <span>故事设置</span><em>{story.writingStyle?.name ?? '未选文风'} · {povLabel[story.pov]}{story.authorNote ? ' · 有作者备注' : ''}</em>
     </button>
     <button class="row" onclick={() => open('branches')}>
       <span>故事分支</span><em>{story.branchCount > 1 ? `${story.branchName} · 共 ${story.branchCount} 条` : '只有主线'}</em>
@@ -244,19 +243,19 @@
         rows="2"
         placeholder="写给 AI 的导演提示，例如：接下来让沈既白慢慢放下戒备。不会出现在正文里。"
       ></textarea>
-      <p class="label">基调</p>
+      <p class="label">文风</p>
       <div class="chips">
-        {#each STYLE_TAGS.filter((t) => t.group === 'tone') as t (t.key)}
-          <button class="chip" class:on={tags.includes(t.key)} onclick={() => toggle(t.key)}>{t.label}</button>
+        {#each styles as s (s.id)}
+          <button
+            class="chip"
+            class:on={styleId === null ? s.name === story.writingStyle?.name : styleId === s.id}
+            onclick={() => (styleId = s.id)}>{s.name}</button
+          >
         {/each}
       </div>
-      <p class="label">成人向</p>
-      <div class="chips">
-        {#each STYLE_TAGS.filter((t) => t.group === 'adult') as t (t.key)}
-          <button class="chip" class:on={tags.includes(t.key)} onclick={() => toggle(t.key)}>{t.label}</button>
-        {/each}
-      </div>
-      <input id="settings-style" bind:value={extra} placeholder="补充一句风格要求（可选）" />
+      <p class="hint">
+        {story.writingStyle ? `现在用的是"${story.writingStyle.name}"选定时的样子。` : '这个故事还没有文风。'}在文风库里改过文风后，在这里重新点一下，就会用上新的版本。
+      </p>
       <p class="label">视角</p>
       <div class="chips">
         {#each Object.entries(povLabel) as [key, label]}
@@ -413,6 +412,12 @@
     border-radius: 16px;
     border: 1px solid var(--line);
     font-size: 14px;
+  }
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--mute);
   }
   .chip.on {
     border-color: var(--accent);

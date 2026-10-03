@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { Character, CharacterKind, Pov } from '../../../shared/types.ts';
-  import { STYLE_TAGS, styleTag } from '../../../shared/styles.ts';
-import { greetingText } from '../../../shared/stcard.ts';
+  import type { Character, CharacterKind, Pov, Style } from '../../../shared/types.ts';
+  import { greetingText } from '../../../shared/stcard.ts';
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
   import { draft } from '../lib/draft.svelte.ts';
   import { autostart, resetStoryDraft, saveStoryDraft, storyDraft } from '../lib/storyDraft.svelte.ts';
   import { readCardFile, readWorldBookFile } from '../lib/files.ts';
+  import { firstLines } from '../lib/styleText.ts';
   import Avatar from '../components/Avatar.svelte';
 
   const STEPS = 5;
@@ -15,13 +15,14 @@ import { greetingText } from '../../../shared/stcard.ts';
   const d = storyDraft.value;
 
   let library = $state<Character[]>([]);
+  let styles = $state<Style[]>([]);
   let error = $state('');
   let creating = $state(false);
   let fileInput: HTMLInputElement;
 
   onMount(async () => {
     try {
-      library = await api.listCharacters();
+      [library, styles] = await Promise.all([api.listCharacters(), api.listStyles()]);
     } catch {
       error = '连不上服务器，请确认电脑上的服务已经启动';
     }
@@ -32,6 +33,10 @@ import { greetingText } from '../../../shared/stcard.ts';
       if (made.kind === 'persona') d.protagonistId = made.id;
       else if (!d.characterIds.includes(made.id) && d.characterIds.length < MAX_CHARACTERS) d.characterIds.push(made.id);
     }
+    // Or after making a style.
+    const style = draft.createdStyle;
+    draft.createdStyle = null;
+    if (style) pickStyle(style);
   });
 
   $effect(() => {
@@ -79,7 +84,22 @@ import { greetingText } from '../../../shared/stcard.ts';
 
   function check(step: number): string {
     if (step === 1 && !d.title.trim()) return '给故事起个名字';
+    if (step === 4 && !style) return '选一个文风';
     return '';
+  }
+
+  const style = $derived(styles.find((s) => s.id === d.styleId) ?? null);
+
+  // Picking a style switches to the point of view it suggests.
+  function pickStyle(s: Style) {
+    error = '';
+    d.styleId = s.id;
+    d.pov = s.pov;
+  }
+
+  function makeStyle(how: 'ai' | 'paste') {
+    draft.returnTo = '/new';
+    go(how === 'ai' ? '/styles/new/ai' : '/styles/new');
   }
 
   function next() {
@@ -101,12 +121,6 @@ import { greetingText } from '../../../shared/stcard.ts';
     if (i >= 0) d.characterIds.splice(i, 1);
     else if (d.characterIds.length < MAX_CHARACTERS) d.characterIds.push(id);
     else error = `最多选 ${MAX_CHARACTERS} 个角色`;
-  }
-
-  function toggleTag(key: string) {
-    const i = d.styleTags.indexOf(key);
-    if (i >= 0) d.styleTags.splice(i, 1);
-    else d.styleTags.push(key);
   }
 
   // Leaves to make a character, then comes back here with it selected.
@@ -153,8 +167,7 @@ import { greetingText } from '../../../shared/stcard.ts';
         protagonist: d.protagonist,
         characterIds: d.characterIds,
         openingIds,
-        styleTags: d.styleTags,
-        style: d.style,
+        styleId: d.styleId ?? 0,
         pov: d.pov,
         opening: d.opening,
         world: d.world?.entries ?? [],
@@ -169,7 +182,6 @@ import { greetingText } from '../../../shared/stcard.ts';
     }
   }
 
-  const tagLabels = $derived(d.styleTags.map((k) => styleTag(k)?.label).filter(Boolean).join('、'));
 </script>
 
 <main>
@@ -245,27 +257,26 @@ import { greetingText } from '../../../shared/stcard.ts';
         <button onclick={() => makeCharacter('character', 'generate')}>一句话生成</button>
       </div>
     {:else if d.step === 4}
-      <section class="group">
-        <h2>基调</h2>
-        <div class="chips">
-          {#each STYLE_TAGS.filter((t) => t.group === 'tone') as t (t.key)}
-            <button class="chip" class:on={d.styleTags.includes(t.key)} onclick={() => toggleTag(t.key)}>{t.label}</button>
-          {/each}
-        </div>
-      </section>
-      <section class="group">
-        <h2>成人向</h2>
-        <div class="chips">
-          {#each STYLE_TAGS.filter((t) => t.group === 'adult') as t (t.key)}
-            <button class="chip" class:on={d.styleTags.includes(t.key)} onclick={() => toggleTag(t.key)}>{t.label}</button>
-          {/each}
-        </div>
-        <p class="hint">一个都不选时，亲密场景会含蓄带过。</p>
-      </section>
-      <label>
-        <span>补充一句（可选）</span>
-        <input id="story-style" bind:value={d.style} placeholder="对白简短，多写环境和细节" />
-      </label>
+      <p class="lead">AI 会照着文风里的范文来写。写到一半也可以在故事设置里换。</p>
+      <div class="picks">
+        {#each styles as s (s.id)}
+          {@const on = d.styleId === s.id}
+          <button class="pick style" class:on onclick={() => pickStyle(s)}>
+            <span class="who">
+              <b>{s.name}</b>
+              <small>{s.tone}</small>
+              <span class="sample">{firstLines(s.sample, 2)}</span>
+            </span>
+            <span class="ck" aria-hidden="true">{on ? '✓' : ''}</span>
+          </button>
+        {:else}
+          <p class="empty">文风库还是空的，先添加一个。</p>
+        {/each}
+      </div>
+      <div class="ghosts">
+        <button onclick={() => makeStyle('ai')}>让 AI 写</button>
+        <button onclick={() => makeStyle('paste')}>＋ 粘贴范文</button>
+      </div>
       <section class="group">
         <h2>视角</h2>
         <div class="povs">
@@ -310,7 +321,7 @@ import { greetingText } from '../../../shared/stcard.ts';
         <dt>故事</dt><dd>{d.title}</dd>
         <dt>你</dt><dd>{persona?.name ?? (d.protagonist.trim() || '未设定')}</dd>
         <dt>出场</dt><dd>{castSummary}</dd>
-        <dt>风格</dt><dd>{tagLabels || '未选'}{d.style ? `；${d.style}` : ''}</dd>
+        <dt>文风</dt><dd>{style?.name ?? '未选'}</dd>
         <dt>视角</dt><dd>{povs.find((p) => p.key === d.pov)?.label}</dd>
         <dt>开场</dt><dd>{d.opening.trim() || (greets ? `${chosen[0].name}的开场白` : '由 AI 安排')}</dd>
       </dl>
@@ -455,6 +466,20 @@ import { greetingText } from '../../../shared/stcard.ts';
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .style {
+    align-items: flex-start;
+  }
+  .sample {
+    margin-top: 4px;
+    font: 13px/1.7 var(--serif);
+    color: var(--ink);
+    opacity: 0.75;
+    white-space: pre-line;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .ck {
     flex: none;

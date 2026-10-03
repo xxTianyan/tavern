@@ -21,6 +21,10 @@ import type {
   StoryDetail,
   StoryPatch,
   StorySummary,
+  Style,
+  StyleDraft,
+  StyleFields,
+  Pov,
 } from '../../../shared/types.ts';
 import { auth } from './auth.svelte.ts';
 
@@ -81,6 +85,16 @@ export const translateCharacter = (fields: CharacterFields) =>
   json<CharacterFields>('/api/characters/translate', send('POST', { fields }));
 export const brainstorm = (idea: string, kind: CharacterKind, avoid: string[]) =>
   json<CharacterCandidate>('/api/characters/candidates', send('POST', { idea, kind, avoid }));
+
+export const listStyles = () => json<Style[]>('/api/styles');
+export const getStyle = (id: number) => json<Style>(`/api/styles/${id}`);
+export const createStyle = (f: StyleFields) => json<Style>('/api/styles', send('POST', f));
+export const updateStyle = (id: number, f: StyleFields) => json<Style>(`/api/styles/${id}`, send('PUT', f));
+export const deleteStyle = (id: number) => json(`/api/styles/${id}`, send('DELETE'));
+export const copyStyle = (id: number) => json<Style>(`/api/styles/${id}/copy`, send('POST'));
+export const draftStyle = (idea: string, pov: Pov) => json<StyleDraft>('/api/styles/draft', send('POST', { idea, pov }));
+export const describeStyle = (sample: string) =>
+  json<Omit<StyleDraft, 'sample'>>('/api/styles/describe', send('POST', { sample }));
 
 export function savePosition(id: number, beatId: number | null, para = 0): void {
   fetch(`/api/stories/${id}/position`, {

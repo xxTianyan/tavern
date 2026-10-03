@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { kobold, proseSamplers } from '../llm/model.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
+import { CHINESE_TEXT } from '../llm/grammar.ts';
 import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
 import { buildPrompt, tidy, trimIncomplete, worldScanText, type PromptOptions } from '../story/prompt.ts';
@@ -10,10 +11,15 @@ import { activate, lastUsed } from '../world/scan.ts';
 import * as memory from '../memory/repo.ts';
 import { memoryStatus, scheduleMemory } from '../memory/worker.ts';
 import { createFromInput } from '../story/create.ts';
+import { getStyle, snapshotStyle } from '../styles/repo.ts';
 import type { Beat, GenEvent, ImpersonateEvent, NewStoryInput, Pov, StoryPatch, StoryState } from '../../shared/types.ts';
 
-// Upper bound for one beat. The prompt asks for at most about 600 characters, which fits well within it.
+// Upper bound for one beat. The prompt asks for at most about 500 characters, which fits well within it.
 const MAX_BEAT_TOKENS = 800;
+
+// Styles written a line at a time (light novels, 修仙, 系统流) run on to the token limit whatever the
+// prompt says. Past this many characters, a beat stops at the next line break.
+const SOFT_BEAT_CHARS = 600;
 
 // Upper bound for a "替我写" suggestion; the prompt asks for at most 100 characters.
 const MAX_IMPERSONATE_TOKENS = 200;
@@ -64,6 +70,8 @@ export async function storyRoutes(app: FastifyInstance) {
     if (!title) return reply.code(400).send({ error: '给故事起个名字' });
     const characterIds = (b.characterIds ?? []).map(Number).filter(Boolean).slice(0, 3);
     const pov: Pov = b.pov === 'first' || b.pov === 'third' ? b.pov : 'second';
+    const styleId = Number(b.styleId);
+    if (!styleId || !getStyle(styleId)) return reply.code(400).send({ error: '选一个文风' });
     const id = await createFromInput({
       title,
       background: b.background ?? '',
@@ -71,8 +79,7 @@ export async function storyRoutes(app: FastifyInstance) {
       protagonist: b.protagonist ?? '',
       characterIds,
       openingIds: Array.isArray(b.openingIds) ? b.openingIds.map(Number).filter(Boolean) : undefined,
-      styleTags: (b.styleTags ?? []).filter((k) => typeof k === 'string'),
-      style: b.style ?? '',
+      styleId,
       pov,
       opening: b.opening ?? '',
       world: Array.isArray(b.world) ? b.world.slice(0, 2000) : [],
@@ -90,7 +97,10 @@ export async function storyRoutes(app: FastifyInstance) {
   });
 
   app.patch<IdParams & { Body: StoryPatch }>('/api/stories/:id', (req, reply) => {
-    if (!repo.updateStory(Number(req.params.id), req.body ?? {})) return notFound(reply);
+    const { styleId, ...patch } = req.body ?? {};
+    const writingStyle = styleId === undefined ? undefined : snapshotStyle(Number(styleId));
+    if (writingStyle === null) return reply.code(400).send({ error: '找不到这个文风' });
+    if (!repo.updateStory(Number(req.params.id), { ...patch, writingStyle })) return notFound(reply);
     return { ok: true };
   });
 
@@ -179,12 +189,20 @@ export async function storyRoutes(app: FastifyInstance) {
       await withGpu(async () => {
         if (job.stopped) return;
         const prompt = promptFor(storyId, { beforeSeq: opts.rewrite?.seq, extend: opts.extend });
-        for await (const chunk of kobold.stream(prompt, { maxLength: MAX_BEAT_TOKENS, samplers: proseSamplers, stop: STOP })) {
+        let cut = -1;
+        const params = { maxLength: MAX_BEAT_TOKENS, samplers: proseSamplers, grammar: CHINESE_TEXT, stop: STOP };
+        for await (const chunk of kobold.stream(prompt, params)) {
           if (chunk.text) {
             text += chunk.text;
             send({ type: 'token', text: chunk.text });
           }
           if (chunk.finishReason === 'length') truncated = true;
+          cut = text.indexOf('\n', SOFT_BEAT_CHARS);
+          if (cut > 0) break;
+        }
+        if (cut > 0) {
+          text = text.slice(0, cut);
+          await kobold.abort();
         }
       });
       // Like SillyTavern's "trim incomplete sentences": a beat cut off by the length limit ends at
@@ -248,7 +266,8 @@ export async function storyRoutes(app: FastifyInstance) {
       await withGpu(async () => {
         if (job.stopped) return;
         const prompt = promptFor(storyId, { impersonate: { hint: String(req.body?.hint ?? '').slice(0, 500) } });
-        for await (const chunk of kobold.stream(prompt, { maxLength: MAX_IMPERSONATE_TOKENS, samplers: proseSamplers, stop: STOP })) {
+        const params = { maxLength: MAX_IMPERSONATE_TOKENS, samplers: proseSamplers, grammar: CHINESE_TEXT, stop: STOP };
+        for await (const chunk of kobold.stream(prompt, params)) {
           if (chunk.text) {
             text += chunk.text;
             send({ type: 'token', text: chunk.text });

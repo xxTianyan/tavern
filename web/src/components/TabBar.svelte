@@ -1,8 +1,9 @@
 <script lang="ts">
-  let { active }: { active: 'library' | 'characters' | 'settings' } = $props();
+  let { active }: { active: 'library' | 'characters' | 'styles' | 'settings' } = $props();
   const tabs = [
     { key: 'library', label: '故事', href: '#/' },
     { key: 'characters', label: '角色', href: '#/characters' },
+    { key: 'styles', label: '文风', href: '#/styles' },
     { key: 'settings', label: '设置', href: '#/settings' },
   ] as const;
 </script>
