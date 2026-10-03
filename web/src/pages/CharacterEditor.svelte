@@ -13,7 +13,6 @@
 
   let fields = $state<CharacterFields>(emptyFields());
   let kind = $state<CharacterKind>('character');
-  let adult = $state(false);
   let brief = $state('');
   let source = $state<Character['source']>('manual');
   let card: unknown = undefined;
@@ -33,10 +32,9 @@
     if (id) {
       try {
         const c = await api.getCharacter(id);
-        const { kind: k, adult: a, brief: b, source: s, color: col, avatarUrl: url } = c;
+        const { kind: k, brief: b, source: s, color: col, avatarUrl: url } = c;
         fields = { ...emptyFields(), ...pick(c) };
         kind = k;
-        adult = a;
         brief = b;
         source = s;
         color = col;
@@ -51,7 +49,6 @@
       draft.value = null;
       if (d) {
         fields = { ...emptyFields(), ...pick(d) };
-        adult = d.adult;
         source = d.source ?? 'manual';
         card = d.card;
         if (d.avatar) {
@@ -108,13 +105,9 @@
       error = '给角色起个名字';
       return;
     }
-    if (!adult) {
-      error = '请确认这个角色是成年人';
-      return;
-    }
     saving = true;
     error = '';
-    const input: CharacterInput = { ...fields, kind, adult, brief, source, avatar: newAvatar, card };
+    const input: CharacterInput = { ...fields, kind, brief, source, avatar: newAvatar, card };
     try {
       const saved = id ? await api.updateCharacter(id, input) : await api.createCharacter(input);
       if (draft.returnTo) draft.created = saved;
@@ -232,11 +225,6 @@
           <textarea id="char-brief" bind:value={brief} rows="1" use:autosize={brief} placeholder="设定较短时留空即可，生成时直接使用上面的全部内容。"></textarea>
         </div>
       {/if}
-
-      <label class="check">
-        <input id="char-adult" type="checkbox" bind:checked={adult} onchange={() => (error = '')} />
-        <span>{kind === 'persona' ? '这个身份是成年人' : 'TA 是成年人'}</span>
-      </label>
 
       {#if error}<p class="error">{error}</p>{/if}
       <button class="submit" type="submit" disabled={saving}>{saving ? '正在保存……' : '保存'}</button>
@@ -412,20 +400,6 @@
   .brief-head button {
     color: var(--accent);
     font-size: 13px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .check input {
-    width: 20px;
-    height: 20px;
-    accent-color: var(--accent);
-  }
-  .check span {
-    font-size: 15px;
-    color: var(--ink);
   }
   .error {
     margin: 0;

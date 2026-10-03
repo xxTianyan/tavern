@@ -11,7 +11,6 @@ interface Row {
   color: string;
   fields: string;
   brief: string;
-  adult: number;
   source: Character['source'];
   card: string | null;
   has_avatar: number;
@@ -35,7 +34,6 @@ function toCharacter(r: Row): Character {
     color: r.color,
     avatarUrl: r.has_avatar ? `/api/characters/${r.id}/avatar?v=${encodeURIComponent(r.updated_at)}` : null,
     brief: r.brief,
-    adult: !!r.adult,
     source: r.source,
     updatedAt: r.updated_at,
   };
@@ -84,8 +82,8 @@ export function createCharacter(input: CharacterInput): Character {
   const { n } = db.prepare('SELECT COUNT(*) AS n FROM characters').get() as { n: number };
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO characters (kind, name, color, fields, brief, adult, source, card, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO characters (kind, name, color, fields, brief, source, card, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.kind,
@@ -93,7 +91,6 @@ export function createCharacter(input: CharacterInput): Character {
       COLORS[n % COLORS.length],
       JSON.stringify(f),
       input.brief?.trim() ?? '',
-      Number(input.adult),
       input.source ?? 'manual',
       input.card ? JSON.stringify(input.card) : null,
       t,
@@ -111,9 +108,9 @@ export function updateCharacter(id: number, input: CharacterInput): Character | 
   const f = pickFields(input);
   const has = saveAvatar(id, input.avatar);
   db.prepare(
-    `UPDATE characters SET kind = ?, name = ?, fields = ?, brief = ?, adult = ?,
+    `UPDATE characters SET kind = ?, name = ?, fields = ?, brief = ?,
        has_avatar = COALESCE(?, has_avatar), updated_at = ? WHERE id = ?`,
-  ).run(input.kind, f.name, JSON.stringify(f), input.brief?.trim() ?? prev.brief, Number(input.adult), has, now(), id);
+  ).run(input.kind, f.name, JSON.stringify(f), input.brief?.trim() ?? prev.brief, has, now(), id);
   return getCharacter(id);
 }
 

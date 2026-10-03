@@ -61,7 +61,6 @@
       speech: c.speech,
       background: c.background,
       kind,
-      adult: c.age >= 18,
       source: 'generated',
     };
     go(`/characters/new/${kind}`);

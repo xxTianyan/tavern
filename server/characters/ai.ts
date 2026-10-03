@@ -21,7 +21,6 @@ export async function brainstorm(idea: string, kind: CharacterKind, avoid: strin
   const who = kind === 'persona' ? '读者在故事里扮演的主角' : '互动小说里的配角';
   const system = `你是角色设计师，为中文互动小说设计原创角色（${who}）。
 要求：
-- 角色必须是成年人，年龄 20 岁以上。
 - 所有字段都用简体中文。外国背景的角色用通行的中文音译名。
 - gender：例如"女""男"。
 - summary：一句话简介，30 字以内。
@@ -40,9 +39,7 @@ export async function brainstorm(idea: string, kind: CharacterKind, avoid: strin
   const text = await withGpu(() =>
     kobold.generate(prompt, { maxLength: 700, temperature: 1.0, topP: 0.95, grammar: CANDIDATE_GRAMMAR, stop: STOP }),
   );
-  const c = JSON.parse(text) as CharacterCandidate;
-  if (!(c.age >= 18)) throw new Error('生成的角色不是成年人');
-  return c;
+  return JSON.parse(text) as CharacterCandidate;
 }
 
 // Cards longer than this get a condensed version for the model.

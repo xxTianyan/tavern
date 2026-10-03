@@ -155,14 +155,12 @@ export interface Character extends CharacterFields {
   color: string;
   avatarUrl: string | null;
   brief: string;
-  adult: boolean;
   source: 'manual' | 'import' | 'generated';
   updatedAt: string;
 }
 
 export interface CharacterInput extends CharacterFields {
   kind: CharacterKind;
-  adult: boolean;
   brief?: string;
   source?: Character['source'];
   // New avatar as base64 PNG; null removes it; undefined keeps the current one.

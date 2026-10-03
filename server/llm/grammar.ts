@@ -16,8 +16,8 @@ export type FieldRule = 'str' | 'age' | 'gender' | 'list' | 'bool';
 
 const RULES: Record<FieldRule, string> = {
   str: `str ::= ${CHINESE_STRING}`,
-  // 20-99, so generated characters are always adults.
-  age: 'age ::= [2-9] [0-9]',
+  // 1-99.
+  age: 'age ::= [1-9] [0-9]?',
   // Free-form, written in Chinese characters: 女、男、不详……
   gender: 'gender ::= "\\"" [一-鿿]{1,6} "\\""',
   // An array of Chinese strings.

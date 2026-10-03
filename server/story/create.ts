@@ -66,7 +66,7 @@ export async function createFromInput(input: NewStoryInput): Promise<number> {
   const persona = input.protagonistId ? getCharacter(input.protagonistId) : null;
   const characters = input.characterIds
     .map((id) => getCharacter(id))
-    .filter((c): c is Character => !!c && c.kind === 'character' && c.adult);
+    .filter((c): c is Character => !!c && c.kind === 'character');
   const greetings =
     characters.length === 1 && !input.opening.trim() && input.useGreeting !== false
       ? greetingsOf(characters[0], selfName(input.pov, persona))

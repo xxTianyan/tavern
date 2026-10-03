@@ -13,7 +13,7 @@ export async function readCardFile(file: File, kind: CharacterKind): Promise<Cha
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (isPng(bytes)) {
     const card = readCardFromPng(bytes);
-    return { ...cardToFields(card), kind, adult: false, source: 'import', card, avatar: bytesToBase64(bytes) };
+    return { ...cardToFields(card), kind, source: 'import', card, avatar: bytesToBase64(bytes) };
   }
   let json: unknown;
   try {
@@ -22,7 +22,7 @@ export async function readCardFile(file: File, kind: CharacterKind): Promise<Cha
     throw new Error('只支持图片角色卡（.png）或文本角色卡（.json）');
   }
   const card = normalizeCard(json);
-  return { ...cardToFields(card), kind, adult: false, source: 'import', card };
+  return { ...cardToFields(card), kind, source: 'import', card };
 }
 
 // Reads a SillyTavern world book (.json), or the one inside a character card (.png or .json).

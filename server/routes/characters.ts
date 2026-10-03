@@ -10,7 +10,6 @@ type IdParams = { Params: { id: string } };
 
 function validate(input: Partial<CharacterInput>): string | null {
   if (!input.name?.trim()) return '给角色起个名字';
-  if (!input.adult) return '请确认这个角色是成年人';
   return null;
 }
 
