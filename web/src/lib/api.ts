@@ -68,8 +68,8 @@ export interface ModelFields {
   name: string;
   url?: string;
   kind?: 'deepseek';
-  cloudModel?: string;
   apiKey?: string;
+  thinking?: boolean;
 }
 export const addModel = (f: ModelFields) => json('/api/models', send('POST', f));
 export const updateModel = (id: string, f: ModelFields) => json(`/api/models/${id}`, send('PUT', f));

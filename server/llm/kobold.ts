@@ -13,6 +13,8 @@ export interface GenParams {
   grammar?: string;
   // Background work uses its own key so stopping the story never cancels it.
   background?: boolean;
+  // DeepSeek only: think before answering (story prose, when the entry has it on). KoboldCpp ignores it.
+  think?: boolean;
 }
 
 export interface StreamChunk {

@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../story/repo.ts';
 import { loadConfig } from '../config.ts';
 import { Kobold, PROSE_SAMPLERS, type Samplers } from './kobold.ts';
-import { DeepSeek, DEEPSEEK_MODELS, DEEPSEEK_URL } from './deepseek.ts';
+import { DeepSeek, DEEPSEEK_URL } from './deepseek.ts';
 import type { ModelEntry, ModelInfo } from '../../shared/types.ts';
 
 export const config = loadConfig();
@@ -24,7 +24,8 @@ const REPLY_ROOM = 1300;
 const LARGE_MODEL_B = 20;
 const LARGE_MODEL_SAMPLERS: Samplers = { temperature: 1.0 };
 
-// DeepSeek takes only temperature (no Min-P or DRY, and top_p is fixed outside thinking mode).
+// DeepSeek takes only temperature (no Min-P or DRY, and top_p is fixed outside thinking mode), and
+// only when thinking is off.
 // DeepSeek's docs suggest 1.5 for creative writing, but on the real API (deepseek-flash, 2026-10-04)
 // that fell into word salad by the second beat and 1.3 by the third: with nothing cutting the tail,
 // rare characters pile up and the garbage in the history feeds more. 1.0, V4's recommended value,
@@ -70,11 +71,9 @@ export interface ModelFields {
   name?: string;
   url?: string;
   kind?: 'deepseek';
-  cloudModel?: string;
   apiKey?: string;
+  thinking?: boolean;
 }
-
-const pickCloudModel = (m?: string) => (m && DEEPSEEK_MODELS.includes(m) ? m : DEEPSEEK_MODELS[0]);
 
 export function addModel(f: ModelFields): ModelEntry {
   const entry: ModelEntry =
@@ -84,8 +83,8 @@ export function addModel(f: ModelFields): ModelEntry {
           name: f.name?.trim() || 'DeepSeek',
           url: cleanUrl(f.url ?? '') || DEEPSEEK_URL,
           kind: 'deepseek',
-          cloudModel: pickCloudModel(f.cloudModel),
           apiKey: f.apiKey?.trim() ?? '',
+          thinking: f.thinking ?? true,
         }
       : { id: randomUUID(), name: f.name?.trim() || '模型', url: cleanUrl(f.url ?? '') };
   saveModels([...listModels(), entry]);
@@ -99,7 +98,8 @@ export function updateModel(id: string, patch: ModelFields): ModelEntry | null {
   if (patch.name !== undefined) entry.name = patch.name.trim() || entry.name;
   if (patch.url !== undefined) entry.url = cleanUrl(patch.url) || entry.url;
   if (entry.kind === 'deepseek') {
-    if (patch.cloudModel !== undefined) entry.cloudModel = pickCloudModel(patch.cloudModel);
+    delete entry.cloudModel;
+    if (patch.thinking !== undefined) entry.thinking = patch.thinking;
     // An empty key field means "keep the one saved".
     if (patch.apiKey?.trim()) entry.apiKey = patch.apiKey.trim();
   }
@@ -119,10 +119,10 @@ export function deleteModel(id: string): boolean {
 type Client = Kobold | DeepSeek;
 const clients = new Map<string, Client>();
 function client(entry: ModelEntry): Client {
-  const key = entry.kind === 'deepseek' ? `${entry.url}|${entry.cloudModel}|${entry.apiKey}` : entry.url;
+  const key = entry.kind === 'deepseek' ? `${entry.url}|${entry.apiKey}` : entry.url;
   let c = clients.get(key);
   if (!c) {
-    c = entry.kind === 'deepseek' ? new DeepSeek(entry.url, entry.apiKey ?? '', entry.cloudModel ?? '') : new Kobold(entry.url);
+    c = entry.kind === 'deepseek' ? new DeepSeek(entry.url, entry.apiKey ?? '') : new Kobold(entry.url);
     clients.set(key, c);
   }
   return c;
@@ -207,6 +207,11 @@ export function proseSamplers(a: Active): Samplers {
   const large = (sizeB(a.model) ?? 0) >= LARGE_MODEL_B;
   return { ...PROSE_SAMPLERS, ...(large ? LARGE_MODEL_SAMPLERS : {}), ...config.samplers, ...a.entry.samplers };
 }
+
+// Whether story prose on this model thinks first: DeepSeek entries do unless it was turned off.
+// In the 2026-10-04 tests thinking gave the same coherent prose with more purposeful plotting, for
+// about a second's wait and a few hundred tokens a beat. Background work never thinks.
+export const thinks = (a: Active) => isCloud(a.entry) && a.entry.thinking !== false;
 
 export function promptBudget(a: Active): number {
   const fallback = isCloud(a.entry) ? CLOUD_PROMPT_BUDGET : DEFAULT_PROMPT_BUDGET;

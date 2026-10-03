@@ -1,6 +1,6 @@
 // The model every call goes to: the one picked in 设置, KoboldCpp or DeepSeek (see models.ts).
 import type { GenParams, StreamChunk } from './kobold.ts';
-import { forget, proseSamplers, requireActive, type Active } from './models.ts';
+import { forget, proseSamplers, requireActive, thinks, type Active } from './models.ts';
 import type { ModelStatus } from '../../shared/types.ts';
 
 export { config } from './models.ts';
@@ -15,7 +15,7 @@ async function use(params: CallParams): Promise<[Active, GenParams]> {
   const a = await requireActive();
   current = a;
   const { prose, ...rest } = params;
-  return [a, prose ? { ...rest, samplers: { ...proseSamplers(a), ...rest.samplers } } : rest];
+  return [a, prose ? { ...rest, samplers: { ...proseSamplers(a), ...rest.samplers }, think: thinks(a) } : rest];
 }
 
 // A failed call may mean the model was switched off; look again next time.

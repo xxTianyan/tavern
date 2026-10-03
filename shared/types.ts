@@ -119,9 +119,11 @@ export interface ModelEntry {
   url: string;
   // Missing for KoboldCpp.
   kind?: 'deepseek';
-  // DeepSeek only: which model (deepseek-flash, deepseek-v4-pro) and the API key.
-  cloudModel?: string;
+  // DeepSeek only: the API key, and whether story prose thinks first (missing means yes).
   apiKey?: string;
+  thinking?: boolean;
+  // No longer used: entries saved when Pro could be picked. Always deepseek-flash now.
+  cloudModel?: string;
   // Not shown in the app: per-model overrides of the prose samplers and the prompt budget in tokens.
   samplers?: Record<string, number | string[]>;
   promptBudget?: number;

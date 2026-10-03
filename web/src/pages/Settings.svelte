@@ -36,13 +36,9 @@
   let modelUrl = $state('');
   // DeepSeek's fields; `cloud` says which kind of form is open.
   let cloud = $state(false);
-  let cloudModel = $state('deepseek-flash');
+  let thinking = $state(true);
   let apiKey = $state('');
   let keySaved = $state(false);
-  const cloudModels = [
-    { key: 'deepseek-flash', label: 'Flash · 快、便宜' },
-    { key: 'deepseek-v4-pro', label: 'Pro · 更强、约贵三倍' },
-  ];
   async function loadModels() {
     models = null;
     try {
@@ -57,7 +53,7 @@
     cloud = m ? m.kind === 'deepseek' : asCloud;
     modelName = m?.name ?? (cloud ? 'DeepSeek' : '');
     modelUrl = m?.url ?? (cloud ? '' : 'http://127.0.0.1:5002');
-    cloudModel = m?.cloudModel ?? 'deepseek-flash';
+    thinking = m?.thinking ?? true;
     apiKey = '';
     keySaved = !!m?.hasKey;
     error = done = '';
@@ -66,7 +62,7 @@
     e.preventDefault();
     const id = editing;
     const fields: api.ModelFields = cloud
-      ? { name: modelName, kind: 'deepseek', cloudModel, apiKey }
+      ? { name: modelName, kind: 'deepseek', thinking, apiKey }
       : { name: modelName, url: modelUrl };
     task('正在保存……', async () => {
       if (id === 'new') await api.addModel(fields);
@@ -218,10 +214,10 @@
     {#if cloud}
       <input id="model-name" placeholder="名字" bind:value={modelName} />
       <div class="chips">
-        {#each cloudModels as c (c.key)}
-          <button type="button" class="chip" class:on={cloudModel === c.key} onclick={() => (cloudModel = c.key)}>{c.label}</button>
-        {/each}
+        <button type="button" class="chip" class:on={thinking} onclick={() => (thinking = true)}>先思考再写</button>
+        <button type="button" class="chip" class:on={!thinking} onclick={() => (thinking = false)}>直接写</button>
       </div>
+      <p class="lead">先思考再写：写每一段前先想好这段怎么写，情节更有章法，多等一两秒。</p>
       <input
         id="model-key"
         type="password"
@@ -272,7 +268,7 @@
               <button class="model" onclick={() => editModel(m)}>
                 <span><i class="dot" class:on={m.online}></i>{m.name}</span>
                 {#if m.kind === 'deepseek'}
-                  <small>{m.online ? `可以使用 · ${m.model}` : (m.error ?? '连不上')}{m.balance ? ` · 余额 ${m.balance}` : ''}</small>
+                  <small>{m.online ? `可以使用 · ${m.thinking === false ? '直接写' : '先思考再写'}` : (m.error ?? '连不上')}{m.balance ? ` · 余额 ${m.balance}` : ''}</small>
                 {:else}
                   <small>{m.online ? `运行中 · ${m.model}` : `没有运行 · ${m.url}`}</small>
                 {/if}

@@ -9,7 +9,8 @@ import type { GenParams, StreamChunk } from './kobold.ts';
 import { friendlyError } from './errors.ts';
 
 export const DEEPSEEK_URL = 'https://api.deepseek.com';
-export const DEEPSEEK_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
+// Only Flash is offered (the reader's choice, 2026-10-04); entries saved with Pro use it too.
+export const DEEPSEEK_MODEL = 'deepseek-flash';
 export const DEEPSEEK_CONTEXT = 1_000_000;
 
 interface Message {
@@ -22,6 +23,8 @@ const TURN = /<\|im_start\|>(system|user|assistant)\n([\s\S]*?)<\|im_end\|>\n?/g
 const OPEN_ANSWER = /^<\|im_start\|>assistant\n(?:<think>\n\n<\/think>\n\n)?([\s\S]*)$/;
 const PLACEHOLDERS = /\{\{char\}\}|\{\{user\}\}|<START>/gi;
 const MAX_ATTEMPTS = 3;
+// Thinking counts against max_tokens. In tests it took 70 to 600 tokens a beat.
+const THINKING_ROOM = 4000;
 
 // ChatML text back into messages. A system turn after the first (the note before the last turn) is
 // folded into the turn after it, since chat APIs expect the system prompt only at the top.
@@ -123,10 +126,10 @@ export class DeepSeek {
   // Foreground requests in flight, so stopping the story can cut them off.
   private running = new Set<AbortController>();
 
-  constructor(baseUrl: string, apiKey: string, model: string) {
+  constructor(baseUrl: string, apiKey: string) {
     this.baseUrl = (baseUrl || DEEPSEEK_URL).replace(/\/+$/, '');
     this.apiKey = apiKey;
-    this.model = model || DEEPSEEK_MODELS[0];
+    this.model = DEEPSEEK_MODEL;
   }
 
   private headers() {
@@ -161,14 +164,16 @@ export class DeepSeek {
     }
     if (prefix) messages.push({ role: 'assistant', content: prefix, prefix: true });
     const temperature = params.samplers?.temperature ?? params.temperature;
+    // Thinking mode ignores temperature and picks its own sampling.
+    const sampling = params.think
+      ? { thinking: { type: 'enabled' }, reasoning_effort: 'high', max_tokens: (params.maxLength ?? 500) + THINKING_ROOM }
+      : { thinking: { type: 'disabled' }, max_tokens: params.maxLength ?? 500, temperature: typeof temperature === 'number' ? temperature : 1 };
     return {
       url: `${this.baseUrl}${prefix ? '/beta' : ''}/chat/completions`,
       body: JSON.stringify({
         model: this.model,
         messages,
-        thinking: { type: 'disabled' },
-        max_tokens: params.maxLength ?? 500,
-        temperature: typeof temperature === 'number' ? temperature : 1,
+        ...sampling,
         // ChatML stop markers mean nothing here.
         stop: (params.stop ?? []).filter((s) => !s.startsWith('<|im_')).slice(0, 16),
         response_format: { type: json ? 'json_object' : 'text' },
@@ -187,7 +192,7 @@ export class DeepSeek {
     let text = '';
     for (let i = 0; i < MAX_ATTEMPTS; i++) {
       text = await this.once(prompt, params);
-      if (fits(text, params.grammar)) break;
+      if (text.trim() && fits(text, params.grammar)) break;
     }
     return text;
   }
@@ -214,8 +219,18 @@ export class DeepSeek {
     }
   }
 
+  // With thinking on, about one beat in thirty ended after the thinking with no text at all
+  // (2026-10-04 tests); that answer is asked for again.
   async *stream(prompt: string, params: GenParams = {}): AsyncGenerator<StreamChunk> {
+    for (let i = 0; i < MAX_ATTEMPTS; i++) {
+      if (yield* this.streamOnce(prompt, params)) return;
+    }
+  }
+
+  // Returns whether it is finished: something was written, or the request was stopped.
+  private async *streamOnce(prompt: string, params: GenParams): AsyncGenerator<StreamChunk, boolean> {
     const { url, body } = this.body(prompt, params, true);
+    let wrote = false;
     const ctrl = this.track(params.background);
     try {
       const res = await fetch(url, { method: 'POST', headers: this.headers(), body, signal: ctrl.signal });
@@ -231,17 +246,21 @@ export class DeepSeek {
           for (const line of event.split('\n')) {
             if (!line.startsWith('data:')) continue;
             const payload = line.slice(5).trim();
-            if (payload === '[DONE]') return;
+            if (payload === '[DONE]') return wrote;
             const choice = JSON.parse(payload).choices?.[0];
             if (!choice) continue;
             if (choice.finish_reason === 'content_filter') throw new Error('这段内容被 DeepSeek 拦截了');
-            yield { text: choice.delta?.content ?? '', finishReason: choice.finish_reason ?? null };
+            const text: string = choice.delta?.content ?? '';
+            if (text) wrote = true;
+            // An empty answer's end isn't passed on, so it doesn't look finished before the retry.
+            if (text || wrote) yield { text, finishReason: choice.finish_reason ?? null };
           }
         }
       }
+      return wrote;
     } catch (err) {
       // Stopping on purpose ends the stream quietly, like KoboldCpp's abort.
-      if (ctrl.signal.aborted) return;
+      if (ctrl.signal.aborted) return true;
       offline(err);
     } finally {
       // Also reached when the caller breaks out of the loop: don't leave the request running.
