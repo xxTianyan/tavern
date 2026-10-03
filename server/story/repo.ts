@@ -152,8 +152,15 @@ export function getStory(id: number): StoryDetail | null {
   const r = storyRow(id);
   if (!r) return null;
   const characters = db
-    .prepare('SELECT template_id, name, summary, card, example FROM story_characters WHERE story_id = ? ORDER BY sort')
-    .all(id) as unknown as { template_id: number | null; name: string; summary: string; card: string; example: string }[];
+    .prepare('SELECT template_id, name, summary, card, example, at_start FROM story_characters WHERE story_id = ? ORDER BY sort')
+    .all(id) as unknown as {
+    template_id: number | null;
+    name: string;
+    summary: string;
+    card: string;
+    example: string;
+    at_start: number;
+  }[];
   const chapters = (
     db.prepare('SELECT id, no, name, scene, first_seq FROM chapters WHERE story_id = ? ORDER BY no').all(id) as unknown as {
       id: number;
@@ -191,6 +198,7 @@ export function getStory(id: number): StoryDetail | null {
       summary: c.summary,
       card: c.card,
       example: c.example,
+      atStart: !!c.at_start,
     })),
     chapters,
     beats: beats.map(toBeat),
@@ -223,9 +231,12 @@ export function createStory(seed: StorySeed): number {
       );
     const id = Number(lastInsertRowid);
     const addChar = db.prepare(
-      'INSERT INTO story_characters (story_id, template_id, name, summary, card, example, sort) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      `INSERT INTO story_characters (story_id, template_id, name, summary, card, example, at_start, sort)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
-    seed.characters.forEach((c, i) => addChar.run(id, c.templateId, c.name, c.summary, c.card, c.example, i));
+    seed.characters.forEach((c, i) =>
+      addChar.run(id, c.templateId, c.name, c.summary, c.card, c.example, c.atStart ? 1 : 0, i),
+    );
     db.prepare('INSERT INTO chapters (story_id, no, name, scene, first_seq) VALUES (?, 1, ?, ?, 1)').run(
       id,
       seed.chapter.name,
@@ -318,8 +329,8 @@ export function copyStory(id: number, opts: { branch?: boolean; uptoSeq?: number
       db.prepare("UPDATE stories SET root_id = id, branch_name = '主线', cover = ? WHERE id = ?").run(pickCover(), newId);
     }
     db.prepare(
-      `INSERT INTO story_characters (story_id, template_id, name, summary, card, example, sort)
-       SELECT ?, template_id, name, summary, card, example, sort FROM story_characters WHERE story_id = ?`,
+      `INSERT INTO story_characters (story_id, template_id, name, summary, card, example, at_start, sort)
+       SELECT ?, template_id, name, summary, card, example, at_start, sort FROM story_characters WHERE story_id = ?`,
     ).run(newId, id);
     db.prepare(
       `INSERT INTO chapters (story_id, no, name, scene, first_seq)
@@ -465,6 +476,7 @@ export function seedDemo(): void {
         summary: '雾港码头的情报商',
         card: '三十二岁，男，雾港码头的情报商。话少，冷淡，说话常带半分嘲讽；记仇，也记恩。习惯在栏杆上按灭香烟。知道一些关于你哥哥的事，但不会轻易开口。',
         example: '',
+        atStart: true,
       },
     ],
     chapter: { name: '雨夜码头', scene: '深夜 · 旧港区 · 你、沈既白' },

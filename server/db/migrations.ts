@@ -154,4 +154,9 @@ export const migrations: string[] = [
   CREATE INDEX world_entries_story ON world_entries(story_id);
   ALTER TABLE stories ADD COLUMN world_settings TEXT NOT NULL DEFAULT '{}';
   `,
+  `
+  -- Whether a character is on stage when the story opens; the rest enter as the plot needs them.
+  -- Existing stories keep every character on stage.
+  ALTER TABLE story_characters ADD COLUMN at_start INTEGER NOT NULL DEFAULT 1;
+  `,
 ];

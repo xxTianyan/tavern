@@ -8,6 +8,8 @@ export interface StoryDraft {
   protagonistId: number | null;
   protagonist: string;
   characterIds: number[];
+  // Characters on stage when the story opens; null until the reader picks (then: the first one).
+  openingIds: number[] | null;
   styleTags: string[];
   style: string;
   pov: Pov;
@@ -28,6 +30,7 @@ function blank(): StoryDraft {
     protagonistId: null,
     protagonist: '',
     characterIds: [],
+    openingIds: null,
     styleTags: [],
     style: '',
     pov: 'second',

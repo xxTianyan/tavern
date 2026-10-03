@@ -8,7 +8,7 @@ import { chatml, type Turn } from '../llm/qwen.ts';
 import { estimateTokens } from '../llm/tokens.ts';
 import { styleInstructions } from '../../shared/styles.ts';
 import { chineseNumber } from '../../shared/numerals.ts';
-import type { Beat, Pov, StoryDetail, StoryState, WorldEntry } from '../../shared/types.ts';
+import type { Beat, Pov, StoryCharacter, StoryDetail, StoryState, WorldEntry } from '../../shared/types.ts';
 import type { Activated } from '../world/scan.ts';
 
 // Prompt (without output) stays under this many tokens; the model's context is 32K, but a 9B model
@@ -30,6 +30,7 @@ function rules(pov: Pov): string {
 - ${POV[pov]}
 - 每次只写一个叙事节拍：1～4 个自然段，不超过 600 字，完成一个动作、一轮对话或一个小事件，在自然的停顿处结束。
 - 你负责旁白、环境和所有配角。不要替主角做重大决定，也不要替主角说关键台词；需要主角选择时，停在那里。
+- 角色按剧情需要登场，不要把所有角色挤进同一场戏。标着"尚未登场"的角色，等剧情自然需要时再引入，一次只引入一个。
 - 读者的输入是主角的行动或对白，接着它往下写，不要复述。读者可能用任何人称输入，续写时统一成上面的视角。
 - 用简体中文叙述，语言风格和前文保持一致。只有故事需要时（例如外国角色的一句原话、特定的术语），才少量使用其他语言。
 - 只输出正文。不要标题、不要编号、不要解释、不要提问读者。
@@ -66,6 +67,35 @@ function stateNote(s: StoryState): string {
     s.hidden.length > 0 && `只有作者知道（不要直接透露）：${s.hidden.join('；')}`,
   ];
   return lines.filter(Boolean).join('\n');
+}
+
+// Characters on stage by this point: those there from the opening, and anyone the text has brought in.
+function enteredCharacters(story: StoryDetail, beats: Beat[]): StoryCharacter[] {
+  const text = beats.map((b) => b.text).join('\n');
+  return story.characters.filter((c) => c.atStart || text.includes(c.name));
+}
+
+// The 角色 section: everyone together, or split into who has entered and who is still to come.
+function castSection(story: StoryDetail, beats: Beat[], user: string): string {
+  const card = (c: StoryCharacter) => `【${c.name}】${macros(c.card, c.name, user)}`;
+  const entered = enteredCharacters(story, beats);
+  const waiting = story.characters.filter((c) => !entered.includes(c));
+  if (waiting.length === 0) return entered.map(card).join('\n');
+  return [
+    entered.length > 0 && `已登场：\n${entered.map(card).join('\n')}`,
+    `尚未登场（等剧情需要时再自然引入，一次一个）：\n${waiting.map(card).join('\n')}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+// Who the opening scene has, for the first request.
+function openingCast(story: StoryDetail): string {
+  const names = story.characters.filter((c) => c.atStart).map((c) => c.name);
+  if (story.characters.length === 0) return '';
+  if (names.length === 0) return '开场只有主角，其他角色之后随剧情登场。';
+  if (names.length === story.characters.length) return `开场出场的角色：${names.join('、')}`;
+  return `开场出场的角色：${names.join('、')}。其他角色之后随剧情登场。`;
 }
 
 export interface PromptMemory {
@@ -124,7 +154,8 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
   const m = (text: string) => macros(text, firstChar, user);
 
   const chapter = story.chapters[story.chapters.length - 1];
-  const cast = story.characters.map((c) => `【${c.name}】${macros(c.card, c.name, user)}`).join('\n');
+  const usable = beatsBefore(story, opts);
+  const cast = castSection(story, [...usable, ...(opts.extend ? [opts.extend] : [])], user);
   const lore = (entries: WorldEntry[] = []) => entries.map((e) => m(e.content.trim())).join('\n\n');
   const head = [
     rules(story.pov),
@@ -142,8 +173,6 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
     .filter((c) => c.example.trim())
     .map((c) => `【${c.name}】\n${macros(c.example, c.name, user).replace(/<START>/gi, '').trim()}`)
     .join('\n\n');
-
-  const usable = beatsBefore(story, opts);
 
   // Fixed parts first, then as much recent text as fits.
   const noteFor = (omitted: boolean) =>
@@ -170,8 +199,10 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
 
   const system = withExamples ? `${head}\n\n## 角色说话的示例\n${examples}` : head;
   const turns: Turn[] = [{ role: 'system', content: system }];
-  if (!omitted) turns.push({ role: 'user', content: `开场：${m(story.opening) || '由你决定'}\n请写出开场段落。` });
-  else turns.push({ role: 'user', content: '（故事从前情提要之后继续）' });
+  if (!omitted) {
+    const opening = [`开场：${m(story.opening) || '由你决定'}`, openingCast(story), '请写出开场段落。'];
+    turns.push({ role: 'user', content: opening.filter(Boolean).join('\n') });
+  } else turns.push({ role: 'user', content: '（故事从前情提要之后继续）' });
 
   for (const beat of history) {
     const last = turns[turns.length - 1];

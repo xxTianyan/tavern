@@ -52,6 +52,24 @@ import { greetingText } from '../../../shared/stcard.ts';
   });
   const greets = $derived(!!greeting && d.useGreeting && !d.opening.trim());
 
+  // Who is there when the story opens: by default the first character. Opening with a card's
+  // greeting brings that character on stage.
+  const openingIds = $derived.by(() => {
+    if (greets) return chosen.map((c) => c.id);
+    if (d.openingIds === null) return chosen.slice(0, 1).map((c) => c.id);
+    return d.openingIds.filter((id) => d.characterIds.includes(id));
+  });
+  const castSummary = $derived.by(() => {
+    if (chosen.length === 0) return '只有你';
+    const now = chosen.filter((c) => openingIds.includes(c.id)).map((c) => c.name);
+    const later = chosen.filter((c) => !openingIds.includes(c.id)).map((c) => c.name);
+    return [`开场：${now.join('、') || '只有你'}`, later.length > 0 && `稍后登场：${later.join('、')}`].filter(Boolean).join('；');
+  });
+
+  function toggleOpening(id: number) {
+    d.openingIds = openingIds.includes(id) ? openingIds.filter((x) => x !== id) : [...openingIds, id];
+  }
+
   const titles = ['这是一个什么故事？', '你是谁？', '谁会出场？', '用什么笔调？', '从哪里开始？'];
   const povs: { key: Pov; label: string; example: string }[] = [
     { key: 'second', label: '第二人称', example: '你推开门' },
@@ -134,6 +152,7 @@ import { greetingText } from '../../../shared/stcard.ts';
         protagonistId: d.protagonistId,
         protagonist: d.protagonist,
         characterIds: d.characterIds,
+        openingIds,
         styleTags: d.styleTags,
         style: d.style,
         pov: d.pov,
@@ -274,10 +293,23 @@ import { greetingText } from '../../../shared/stcard.ts';
         </label>
         {#if d.useGreeting}<p class="greeting">{greeting.slice(0, 120)}{greeting.length > 120 ? '……' : ''}</p>{/if}
       {/if}
+      {#if chosen.length > 0}
+        <section class="group">
+          <h2>开场出场的角色</h2>
+          <div class="chips">
+            {#each chosen as c (c.id)}
+              <button class="chip" class:on={openingIds.includes(c.id)} disabled={greets} onclick={() => toggleOpening(c.id)}>{c.name}</button>
+            {/each}
+          </div>
+          <p class="hint">
+            {greets ? `用开场白开场时，${chosen[0].name}会在开场出场。` : '可以一个都不选，开场只有你。没选的角色之后随剧情登场。'}
+          </p>
+        </section>
+      {/if}
       <dl class="review">
         <dt>故事</dt><dd>{d.title}</dd>
         <dt>你</dt><dd>{persona?.name ?? (d.protagonist.trim() || '未设定')}</dd>
-        <dt>出场</dt><dd>{chosen.map((c) => c.name).join('、') || '只有你'}</dd>
+        <dt>出场</dt><dd>{castSummary}</dd>
         <dt>风格</dt><dd>{tagLabels || '未选'}{d.style ? `；${d.style}` : ''}</dd>
         <dt>视角</dt><dd>{povs.find((p) => p.key === d.pov)?.label}</dd>
         <dt>开场</dt><dd>{d.opening.trim() || (greets ? `${chosen[0].name}的开场白` : '由 AI 安排')}</dd>
@@ -518,6 +550,9 @@ import { greetingText } from '../../../shared/stcard.ts';
     border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
+  }
+  .chip:disabled {
+    opacity: 0.7;
   }
   .hint {
     margin: 0;

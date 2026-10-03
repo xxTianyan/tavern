@@ -27,6 +27,8 @@ export interface StoryCharacter {
   card: string;
   // Example dialogue from the card, used to catch the character's voice.
   example: string;
+  // On stage when the story opens. The others enter later, when the plot needs them.
+  atStart: boolean;
 }
 
 // One book on the library shelf: a story with all its branches.
@@ -75,6 +77,8 @@ export interface NewStoryInput {
   protagonistId: number | null;
   protagonist: string;
   characterIds: number[];
+  // Which of characterIds are there when the story opens; may be none. Missing: all of them.
+  openingIds?: number[];
   styleTags: string[];
   style: string;
   pov: Pov;

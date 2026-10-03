@@ -70,6 +70,7 @@ export async function storyRoutes(app: FastifyInstance) {
       protagonistId: Number(b.protagonistId) || null,
       protagonist: b.protagonist ?? '',
       characterIds,
+      openingIds: Array.isArray(b.openingIds) ? b.openingIds.map(Number).filter(Boolean) : undefined,
       styleTags: (b.styleTags ?? []).filter((k) => typeof k === 'string'),
       style: b.style ?? '',
       pov,

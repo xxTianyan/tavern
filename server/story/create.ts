@@ -18,8 +18,8 @@ function cardText(c: Character): string {
   return c.age ? `年龄：${c.age}\n${c.brief}` : c.brief;
 }
 
-function snapshot(c: Character): StoryCharacter {
-  return { templateId: c.id, name: c.name, summary: c.summary, card: cardText(c), example: c.example };
+function snapshot(c: Character, atStart: boolean): StoryCharacter {
+  return { templateId: c.id, name: c.name, summary: c.summary, card: cardText(c), example: c.example, atStart };
 }
 
 function protagonistText(input: NewStoryInput, persona: Character | null): string {
@@ -67,6 +67,12 @@ export async function createFromInput(input: NewStoryInput): Promise<number> {
   const characters = input.characterIds
     .map((id) => getCharacter(id))
     .filter((c): c is Character => !!c && c.kind === 'character' && c.adult);
+  const greetings =
+    characters.length === 1 && !input.opening.trim() && input.useGreeting !== false
+      ? greetingsOf(characters[0], selfName(input.pov, persona))
+      : [];
+  // Who is there when the story opens. A card's greeting brings its character on stage.
+  const atStart = (c: Character) => greetings.length > 0 || (input.openingIds?.includes(c.id) ?? true);
   const base = {
     title: input.title.trim(),
     background: input.background.trim(),
@@ -76,13 +82,9 @@ export async function createFromInput(input: NewStoryInput): Promise<number> {
     protagonistId: persona?.id ?? null,
     protagonist: protagonistText(input, persona),
     opening: input.opening.trim(),
-    characters: characters.map(snapshot),
+    characters: characters.map((c) => snapshot(c, atStart(c))),
   };
-  const cast = [selfName(input.pov, persona), ...characters.map((c) => c.name)].join('、');
-  const greetings =
-    characters.length === 1 && !base.opening && input.useGreeting !== false
-      ? greetingsOf(characters[0], selfName(input.pov, persona))
-      : [];
+  const cast = [selfName(input.pov, persona), ...characters.filter(atStart).map((c) => c.name)].join('、');
   let chapter = { name: '开端', scene: cast };
   try {
     const c = await nameFirstChapter(greetings.length > 0 ? { ...base, opening: greetings[0].slice(0, 300) } : base);

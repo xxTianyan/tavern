@@ -31,8 +31,8 @@ const now = () => new Date().toISOString();
 
 function branchOf(r: Row, from: StoryFileBranch['from']): StoryFileBranch {
   const characters = db
-    .prepare('SELECT name, summary, card, example FROM story_characters WHERE story_id = ? ORDER BY sort')
-    .all(r.id) as unknown as StoryFileBranch['characters'];
+    .prepare('SELECT name, summary, card, example, at_start FROM story_characters WHERE story_id = ? ORDER BY sort')
+    .all(r.id) as unknown as { name: string; summary: string; card: string; example: string; at_start: number }[];
   const chapters = db
     .prepare('SELECT no, name, scene, first_seq AS firstSeq FROM chapters WHERE story_id = ? ORDER BY no')
     .all(r.id) as unknown as StoryFileBranch['chapters'];
@@ -65,7 +65,7 @@ function branchOf(r: Row, from: StoryFileBranch['from']): StoryFileBranch {
     protagonist: r.protagonist,
     opening: r.opening,
     authorNote: r.author_note,
-    characters: characters.map((c) => ({ ...c })),
+    characters: characters.map(({ at_start, ...c }) => ({ ...c, atStart: !!at_start })),
     chapters: chapters.map((c) => ({ ...c })),
     beats: beats.map((b) => ({
       seq: b.seq,
@@ -172,7 +172,14 @@ function clean(input: unknown): StoryFile {
       opening: str(b.opening),
       authorNote: str(b.authorNote),
       characters: (Array.isArray(b.characters) ? b.characters : [])
-        .map((c) => ({ name: str(c?.name, 200), summary: str(c?.summary), card: str(c?.card), example: str(c?.example) }))
+        .map((c) => ({
+          name: str(c?.name, 200),
+          summary: str(c?.summary),
+          card: str(c?.card),
+          example: str(c?.example),
+          // Files from before this field: every character on stage, as they were.
+          atStart: c?.atStart !== false,
+        }))
         .filter((c) => c.name),
       chapters,
       beats,
@@ -215,7 +222,7 @@ export function importStory(input: unknown): number {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const addChar = db.prepare(
-      'INSERT INTO story_characters (story_id, name, summary, card, example, sort) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO story_characters (story_id, name, summary, card, example, at_start, sort) VALUES (?, ?, ?, ?, ?, ?, ?)',
     );
     const addChapter = db.prepare('INSERT INTO chapters (story_id, no, name, scene, first_seq) VALUES (?, ?, ?, ?, ?)');
     const addBeat = db.prepare('INSERT INTO beats (story_id, seq, author, text, version, created_at) VALUES (?, ?, ?, ?, ?, ?)');
@@ -248,7 +255,7 @@ export function importStory(input: unknown): number {
         ).lastInsertRowid,
       );
       ids.push(id);
-      b.characters.forEach((c, n) => addChar.run(id, c.name, c.summary, c.card, c.example, n));
+      b.characters.forEach((c, n) => addChar.run(id, c.name, c.summary, c.card, c.example, c.atStart ? 1 : 0, n));
       for (const c of b.chapters) addChapter.run(id, c.no, c.name, c.scene, c.firstSeq);
       const map = new Map<number, number>();
       for (const x of b.beats) {
