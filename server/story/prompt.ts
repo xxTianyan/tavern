@@ -10,8 +10,8 @@ import { chineseNumber } from '../../shared/numerals.ts';
 import type { Beat, Pov, StoryCharacter, StoryDetail, StoryState, StyleFields, WorldEntry } from '../../shared/types.ts';
 import type { Activated } from '../world/scan.ts';
 
-// Prompt (without output) stays under this many tokens; the model's context is 32K, but a 9B model
-// writes better with less.
+// Prompt (without output) stays under this many tokens unless the caller passes the budget of the
+// model in use (server/llm/models.ts promptBudget).
 const PROMPT_BUDGET = 23000;
 // Example dialogue is the first thing to go when space runs short.
 const MIN_HISTORY = 6000;
@@ -128,6 +128,8 @@ export interface PromptOptions {
   // Write the protagonist's next move for the reader (SillyTavern's Impersonate), optionally
   // following the reader's hint. Not set: write the story.
   impersonate?: { hint: string };
+  // Token budget for the prompt; defaults to PROMPT_BUDGET.
+  budget?: number;
 }
 
 // Asks for the reader's next move instead of the story's next beat.
@@ -199,8 +201,9 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
       .filter(Boolean)
       .join('\n\n');
   const fixed = estimateTokens(head) + estimateTokens(noteFor(true)) + estimateTokens(opts.extend?.text ?? '') + 200;
-  const withExamples = examples && fixed + estimateTokens(examples) + MIN_HISTORY < PROMPT_BUDGET;
-  let room = PROMPT_BUDGET - fixed - (withExamples ? estimateTokens(examples) : 0);
+  const budget = opts.budget ?? PROMPT_BUDGET;
+  const withExamples = examples && fixed + estimateTokens(examples) + MIN_HISTORY < budget;
+  let room = budget - fixed - (withExamples ? estimateTokens(examples) : 0);
 
   const history: Beat[] = [];
   for (let i = usable.length - 1; i >= 0; i--) {

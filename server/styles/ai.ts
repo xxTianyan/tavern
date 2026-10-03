@@ -4,7 +4,7 @@
 import type { Pov, StyleDraft } from '../../shared/types.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { CHINESE_TEXT, objectGrammar } from '../llm/grammar.ts';
-import { kobold, proseSamplers } from '../llm/model.ts';
+import { kobold } from '../llm/model.ts';
 import { chatml, STOP } from '../llm/qwen.ts';
 import { tidy, trimIncomplete } from '../story/prompt.ts';
 
@@ -78,7 +78,7 @@ ${rules}
     { role: 'user', content: `文风：${idea}` },
   ]);
   const text = await withGpu(() =>
-    kobold.generate(prompt, { maxLength: 900, samplers: proseSamplers, grammar: CHINESE_TEXT, stop: STOP }),
+    kobold.generate(prompt, { maxLength: 900, prose: true, grammar: CHINESE_TEXT, stop: STOP }),
   );
   return tidy(trimIncomplete(text));
 }

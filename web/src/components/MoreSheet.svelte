@@ -217,7 +217,7 @@
     <div class="row"><span>登场角色</span><em>{story.characters.map((c) => c.name).join('、') || '只有你'}</em></div>
     <div class="row">
       <span>模型</span>
-      <em>{#if !status}检查中……{:else if status.ok}本地模型 · 已连接{:else}本地模型 · 连不上{/if}</em>
+      <em>{#if !status}检查中……{:else if status.ok}{status.name} · 已连接{:else}连不上 · 在设置里查看{/if}</em>
     </div>
     {#if confirming}
       <div class="confirm">

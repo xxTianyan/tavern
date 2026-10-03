@@ -111,8 +111,29 @@ export interface BranchInfo {
   activeAt: string;
 }
 
+// A model service the reader registered in 设置 (KoboldCpp at an address).
+export interface ModelEntry {
+  id: string;
+  name: string;
+  url: string;
+  // Not shown in the app: per-model overrides of the prose samplers and the prompt budget in tokens.
+  samplers?: Record<string, number | string[]>;
+  promptBudget?: number;
+}
+
+export interface ModelInfo extends ModelEntry {
+  preferred: boolean;
+  online: boolean;
+  // What KoboldCpp reports when it is running.
+  model?: string;
+  maxContext?: number;
+}
+
+// The model in use right now.
 export interface ModelStatus {
   ok: boolean;
+  // The reader's name for it, and the model file KoboldCpp reports.
+  name?: string;
   model?: string;
   maxContext?: number;
   error?: string;

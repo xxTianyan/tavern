@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { BackupInfo } from '../../../shared/types.ts';
+  import type { BackupInfo, ModelInfo } from '../../../shared/types.ts';
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
   import { saveFromUrl } from '../lib/files.ts';
@@ -14,7 +14,7 @@
   let error = $state('');
   let done = $state('');
   // Which section the messages above belong to.
-  let msgAt = $state<'password' | 'data'>('data');
+  let msgAt = $state<'models' | 'password' | 'data'>('data');
   // What is waiting for "确认恢复": a file picked from the phone, or a backup kept on the computer.
   let pending = $state<{ file: File } | { saved: BackupInfo } | null>(null);
 
@@ -26,6 +26,51 @@
     }
   }
   onMount(load);
+
+  // ----- 模型 -----
+  let models = $state<ModelInfo[] | null>(null);
+  // The model being edited ('new' for one being added), with the form's fields.
+  let editing = $state<string | null>(null);
+  let modelName = $state('');
+  let modelUrl = $state('');
+  async function loadModels() {
+    models = null;
+    try {
+      models = await api.listModels();
+    } catch {
+      models = [];
+    }
+  }
+  onMount(loadModels);
+  function editModel(m: ModelInfo | null) {
+    editing = m?.id ?? 'new';
+    modelName = m?.name ?? '';
+    modelUrl = m?.url ?? 'http://127.0.0.1:5002';
+    error = done = '';
+  }
+  function saveModel(e: SubmitEvent) {
+    e.preventDefault();
+    const id = editing;
+    task('正在保存……', async () => {
+      if (id === 'new') await api.addModel(modelName, modelUrl);
+      else if (id) await api.updateModel(id, modelName, modelUrl);
+      editing = null;
+      await loadModels();
+    }, 'models');
+  }
+  function removeModel(id: string) {
+    task('', async () => {
+      await api.deleteModel(id);
+      editing = null;
+      await loadModels();
+    }, 'models');
+  }
+  function prefer(id: string) {
+    task('', async () => {
+      await api.preferModel(id);
+      await loadModels();
+    }, 'models');
+  }
 
   // ----- 配色 -----
   let theme = $state<Theme>(getTheme());
@@ -58,7 +103,7 @@
     }, 'password');
   }
 
-  async function task(label: string, fn: () => Promise<void>, at: 'password' | 'data' = 'data') {
+  async function task(label: string, fn: () => Promise<void>, at: 'models' | 'password' | 'data' = 'data') {
     msgAt = at;
     busy = label;
     error = '';
@@ -130,12 +175,24 @@
   const kindLabel: Record<BackupInfo['kind'], string> = { auto: '每日自动备份', 'before-restore': '恢复前的数据' };
 </script>
 
-{#snippet messages(at: 'password' | 'data')}
+{#snippet messages(at: 'models' | 'password' | 'data')}
   {#if msgAt === at}
     {#if busy}<p class="status">{busy}</p>{/if}
     {#if done}<p class="status">{done}</p>{/if}
     {#if error}<p class="error">{error}</p>{/if}
   {/if}
+{/snippet}
+
+{#snippet modelForm(removable: string | null)}
+  <form class="password" onsubmit={saveModel}>
+    <input id="model-name" placeholder="名字，比如：27B 精写" bind:value={modelName} />
+    <input id="model-url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="地址，比如：http://127.0.0.1:5002" bind:value={modelUrl} />
+    <div class="buttons">
+      {#if removable}<button type="button" class="danger" disabled={!!busy} onclick={() => removeModel(removable)}>删除</button>{/if}
+      <button type="button" onclick={() => (editing = null)}>取消</button>
+      <button type="submit" class="primary" disabled={!!busy || !modelUrl.trim()}>保存</button>
+    </div>
+  </form>
 {/snippet}
 
 {#snippet confirm(what: string)}
@@ -151,6 +208,35 @@
 <main>
   <div class="scroll">
     <h1>设置</h1>
+
+    <section>
+      <h2>模型</h2>
+      <p class="lead">一梦会自动使用正在运行的模型。几个同时运行时，用标着"首选"的那个。</p>
+      {#if models === null}
+        <p class="lead">检查中……</p>
+      {:else}
+        {#each models as m (m.id)}
+          {#if editing === m.id}
+            {@render modelForm(models.length > 1 ? m.id : null)}
+          {:else}
+            <div class="row">
+              <button class="model" onclick={() => editModel(m)}>
+                <span><i class="dot" class:on={m.online}></i>{m.name}</span>
+                <small>{m.online ? `运行中 · ${m.model}` : `没有运行 · ${m.url}`}</small>
+              </button>
+              {#if m.preferred}<em>首选</em>{:else}<button class="link" disabled={!!busy} onclick={() => prefer(m.id)}>设为首选</button>{/if}
+            </div>
+          {/if}
+        {/each}
+        {#if editing === 'new'}
+          {@render modelForm(null)}
+        {:else}
+          <button class="row" onclick={() => editModel(null)}><span>添加模型</span><em>KoboldCpp 的地址</em></button>
+        {/if}
+        <button class="row" disabled={!!busy} onclick={loadModels}><span>重新检测</span><em>刚打开或关掉了模型</em></button>
+      {/if}
+      {@render messages('models')}
+    </section>
 
     <section>
       <h2>配色</h2>
@@ -288,6 +374,27 @@
     margin-top: 2px;
     font-size: 12px;
     color: var(--mute);
+  }
+  .model {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+  }
+  .model small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin: 0 8px 2px 0;
+    border-radius: 50%;
+    background: var(--line);
+  }
+  .dot.on {
+    background: var(--accent);
   }
   .link {
     flex: none;

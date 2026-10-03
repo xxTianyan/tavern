@@ -16,6 +16,7 @@ import type {
   CharacterKind,
   GenEvent,
   ImpersonateEvent,
+  ModelInfo,
   ModelStatus,
   NewStoryInput,
   StoryDetail,
@@ -61,6 +62,11 @@ export const getGeneration = () => json<{ storyId: number | null }>('/api/genera
 
 export const getApp = () => json<{ lastStoryId: number | null }>('/api/app');
 export const getStatus = () => json<ModelStatus>('/api/status');
+export const listModels = () => json<ModelInfo[]>('/api/models');
+export const addModel = (name: string, url: string) => json('/api/models', send('POST', { name, url }));
+export const updateModel = (id: string, name: string, url: string) => json(`/api/models/${id}`, send('PUT', { name, url }));
+export const deleteModel = (id: string) => json(`/api/models/${id}`, send('DELETE'));
+export const preferModel = (id: string) => json(`/api/models/${id}/preferred`, send('PUT'));
 export const listStories = () => json<StorySummary[]>('/api/stories');
 export const getStory = (id: number) => json<StoryDetail>(`/api/stories/${id}`);
 export const createStory = (input: NewStoryInput) => json<{ id: number }>('/api/stories', send('POST', input));

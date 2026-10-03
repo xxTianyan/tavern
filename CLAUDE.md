@@ -1,6 +1,6 @@
 # 一梦（项目代号 Tavern）
 
-只给用户自己用的互动小说应用。模型是 Windows 上的 KoboldCpp（Qwen3.5 9B 去审查微调版，32K 上下文，12GB 显存），用户用 iPhone 在家庭局域网里读写。参考 SillyTavern 的设计，但不 fork 它，只兼容它的角色卡和世界书格式。
+只给用户自己用的互动小说应用。模型是 Windows 上的 KoboldCpp（Qwen3.5 9B 去审查微调版在 5001 端口，Qwen3.8 27B 去审查版在 5002 端口，都是 32K 上下文，12GB 显存，同一时间只开一个），用户用 iPhone 在家庭局域网里读写。参考 SillyTavern 的设计，但不 fork 它，只兼容它的角色卡和世界书格式。
 
 - 产品需求：`PRODUCT_REQUIREMENTS.md`（产品决定以它为准）
 - 技术方案：`TECH_DESIGN.md`
@@ -22,13 +22,13 @@
 
 - Mac 上开发：`npm run dev`（Vite 5173 + 服务端 8000，服务端用 `node --watch` 直接跑 TypeScript）。iPhone 打开 `http://192.168.0.102:5173`。
 - 浏览器预览：预览启动器没有权限读桌面目录，所以用 Bash 后台运行 `npm run dev`，再用 `preview_start` 的 `url` 方式打开 `http://localhost:5173`。浏览器面板经常是隐藏的，截图和点击会失败，改用 `javascript_tool` 和 `get_page_text` 验证。
-- `data/config.json` 里的 `koboldUrl` 在 Mac 上是 `http://192.168.0.104:5001`。
+- 模型地址在设置页的"模型"里登记（`settings` 表的 `models`）；Mac 上是 9B `http://192.168.0.104:5001`、27B `http://192.168.0.104:5002`。`data/config.json` 的 `koboldUrl` 只用来生成第一条。查用户是否在用显卡时两个端口都要看。
 - 数据在 `data/`（SQLite `tavern.db` + `avatars/` + 自动备份 `backups/`），不进 git。测试导入、恢复等会改数据的功能时，用 `TAVERN_DATA=<临时目录>` 另起一个服务端（临时目录里放一份 `config.json` 指定别的端口），不要动用户的数据。数据库迁移在 `server/db/migrations.ts`，只能追加，不能改已有条目。
 - 提交信息用英文，结尾带 `Co-Authored-By` 行。每完成一步提交并推送。
 
 ## 代码结构
 
-- `server/llm/`：KoboldCpp 原生接口（`kobold.ts`）、Qwen ChatML 模板（空思考块关闭思考）、GPU 优先级队列（`gpu.ts`，正文优先、后台任务用单独的中止键）、语法（`grammar.ts`）、token 估算。
+- `server/llm/`：KoboldCpp 原生接口（`kobold.ts`）、多个模型的登记和自动选择（`models.ts`，`model.ts` 的 `kobold` 指向正在运行的那个）、Qwen ChatML 模板（空思考块关闭思考）、GPU 优先级队列（`gpu.ts`，正文优先、后台任务用单独的中止键）、语法（`grammar.ts`）、token 估算。
 - `server/story/`：故事仓库、提示词组装（`prompt.ts`：稳定内容在前，前情提要/当前状态/作者备注放在最后一轮之前，按预算裁剪）、新建故事（快照角色、模型起第一章名）。
 - `server/memory/`：剧情状态按段落保存（`beat_states`），滚动前情提要和章节回顾（`summaries`），后台 worker 每段之后整理、自动分章（本章满 8 段 AI 正文且模型判断情节段落落幕）。
 - `server/characters/`：角色库、ST 角色卡导入导出（`shared/stcard.ts`）、一句话生成候选、精简版、翻译。
@@ -57,6 +57,8 @@
 
 13. 角色年龄不限（2026-10-03，用户希望出场角色更丰富）：去掉"所有角色都是成年人"的生成规则、一句话生成角色的 20 岁下限和保存角色时的成年确认（`characters.adult` 列保留不用）；正文规则只留一条底线"未成年角色不涉及任何性相关的内容"。目前不做成人向相关功能。
 
+14. 接入 27B（2026-10-04）：设置页登记多个模型，一梦自动用正在运行的（都在运行时用首选）；大模型（≥20B）正文温度 1.0；提示词预算按模型上下文上限裁；非流式超时 10 分钟。9B / 27B 对比页 https://claude.ai/artifact/PfmY2TrHtXeGn29CBrmGQS ，结论在 `TECH_DESIGN.md` §4.1.1、§4.4.1。
+
 接下来：待定。
 - 实验页面（Artifact）：短篇对比 https://claude.ai/artifact/EF6TEhEFyGEaPSEqt9iQuo ，长篇对比 https://claude.ai/artifact/LRWEe6WwKtVyiBTUZQVee6 ；结论摘要在 `TECH_DESIGN.md` §4.4.1。
 - 暂不做：完整的后台导演和故事骨架（如果以后做，骨架默认对用户隐藏）；备选是用户主动点的"让故事发生点什么"按钮，待用户决定。
@@ -67,6 +69,9 @@
 思考模式：正文生成保持关闭（提示词里预填空思考块，KoboldCpp 的 reasoning effort 设置对原始文本接口无效）。如果以后发现剧情不连贯或分章判断不准，可以试：① 只给后台的状态整理和分章判断开启思考；② 在故事设置里加按故事开启的"先构思再写"开关。
 
 ## 待用户验证
+
+- 27B 在真实长故事里的效果（温度 1.0 是否稳、会不会跑题）和等待时间；PC 上的 KoboldCpp 打开 SmartCache 后，每段之前不用再重读前文
+- Windows 上的一梦也要在设置里登记 27B（`http://127.0.0.1:5002`）
 
 - 自动分章在实际写作中的效果
 - "另存为新故事 + 重新生成"的完整流程

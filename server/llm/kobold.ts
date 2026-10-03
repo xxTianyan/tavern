@@ -27,7 +27,8 @@ export type Samplers = Record<string, number | string[]>;
 // Long-run tests (18 beats) settled the rest: plain temperature/top_p let a 9B model copy whole
 // paragraphs from earlier beats, while temperature 1.0 with XTC drifted into nonsense (a realistic
 // mystery turned supernatural). 0.8 with Min-P and DRY and no XTC stayed coherent.
-// data/config.json's "samplers" overrides these field by field.
+// Larger models start from a warmer temperature, and data/config.json's "samplers" overrides these
+// field by field (server/llm/models.ts proseSamplers).
 export const PROSE_SAMPLERS: Samplers = {
   temperature: 0.8,
   top_p: 1,
@@ -53,7 +54,7 @@ export class Kobold {
 
   async status(): Promise<{ ok: boolean; model?: string; maxContext?: number; error?: string }> {
     try {
-      const signal = AbortSignal.timeout(4000);
+      const signal = AbortSignal.timeout(3000);
       const [model, ctx] = await Promise.all([
         fetch(`${this.baseUrl}/api/v1/model`, { signal }).then((r) => r.json()),
         fetch(`${this.baseUrl}/api/extra/true_max_context_length`, { signal }).then((r) => r.json()),
@@ -83,7 +84,8 @@ export class Kobold {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: this.body(prompt, params),
-      signal: AbortSignal.timeout(180_000),
+      // Long enough for a partly offloaded 27B model to reread a full prompt and write a long reply.
+      signal: AbortSignal.timeout(600_000),
     });
     if (!res.ok) throw new Error(`模型服务返回 ${res.status}`);
     const data = await res.json();

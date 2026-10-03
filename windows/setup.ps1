@@ -71,7 +71,7 @@ $ips = Get-NetIPAddress -AddressFamily IPv4 |
   Select-Object -ExpandProperty IPAddress
 Write-Host ''
 Write-Host '安装完成。' -ForegroundColor Green
-Write-Host '使用时：先打开 KoboldCpp（端口 5001），再双击 windows\start.bat 启动一梦；关掉那个窗口就停止。'
+Write-Host '使用时：先打开 KoboldCpp（9B 用端口 5001，27B 用 5002，在一梦的设置里登记），再双击 windows\start.bat 启动一梦；关掉那个窗口就停止。'
 Write-Host '启动后用 iPhone 的 Safari 打开：'
 foreach ($ip in $ips) { Write-Host "  http://${ip}:$port" -ForegroundColor Green }
 Write-Host '第一次打开时设置访问密码，然后点"分享 → 添加到主屏幕"。'

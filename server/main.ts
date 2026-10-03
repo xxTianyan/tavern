@@ -3,7 +3,7 @@ import { networkInterfaces } from 'node:os';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { dataDir, rootDir } from './config.ts';
-import { config } from './llm/model.ts';
+import { config, listModels } from './llm/models.ts';
 import { seedDemo } from './story/repo.ts';
 import { authRoutes, passwordCheck } from './routes/auth.ts';
 import { storyRoutes } from './routes/stories.ts';
@@ -11,6 +11,7 @@ import { characterRoutes } from './routes/characters.ts';
 import { backupRoutes } from './routes/backup.ts';
 import { worldRoutes } from './routes/world.ts';
 import { styleRoutes } from './routes/styles.ts';
+import { modelRoutes } from './routes/models.ts';
 import { seedBuiltinStyles } from './styles/repo.ts';
 import { startAutoBackup } from './backup/full.ts';
 
@@ -26,6 +27,7 @@ await app.register(characterRoutes);
 await app.register(backupRoutes);
 await app.register(worldRoutes);
 await app.register(styleRoutes);
+await app.register(modelRoutes);
 
 const dist = rootDir + 'dist';
 if (existsSync(dist)) {
@@ -47,4 +49,4 @@ for (const nets of Object.values(networkInterfaces())) {
     }
   }
 }
-console.log(`模型服务：${config.koboldUrl}`);
+for (const m of listModels()) console.log(`模型服务：${m.name} ${m.url}`);
