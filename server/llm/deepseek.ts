@@ -91,6 +91,21 @@ function offline(err: unknown): never {
   throw new Error(msg.includes('KoboldCpp') ? '连不上 DeepSeek，请检查网络' : msg);
 }
 
+interface BalanceInfo {
+  currency: string;
+  total_balance: string;
+}
+
+// The account has one entry per currency (a CNY account also lists USD at 0). Show those with money
+// in them, yuan first; with none, show the yuan entry so "¥0.00" says why.
+export function showBalance(infos: BalanceInfo[]): string | undefined {
+  const sign = (c: string) => (c === 'CNY' ? '¥' : c === 'USD' ? '$' : `${c} `);
+  const sorted = [...infos].sort((a, b) => Number(b.currency === 'CNY') - Number(a.currency === 'CNY'));
+  const funded = sorted.filter((i) => Number(i.total_balance) > 0);
+  const shown = funded.length ? funded : sorted.slice(0, 1);
+  return shown.length ? shown.map((i) => `${sign(i.currency)}${i.total_balance}`).join(' + ') : undefined;
+}
+
 export class DeepSeek {
   baseUrl: string;
   apiKey: string;
@@ -114,8 +129,7 @@ export class DeepSeek {
       const res = await fetch(`${this.baseUrl}/user/balance`, { headers: this.headers(), signal: AbortSignal.timeout(8000) });
       if (!res.ok) throw await failure(res);
       const data = await res.json();
-      const info = data.balance_infos?.[0];
-      const balance = info ? `${info.currency === 'CNY' ? '¥' : '$'}${info.total_balance}` : undefined;
+      const balance = showBalance(data.balance_infos ?? []);
       if (data.is_available === false) return { ok: false, balance, error: 'DeepSeek 账户余额不足，请先充值' };
       return { ok: true, model: this.model, maxContext: DEEPSEEK_CONTEXT, balance };
     } catch (err) {
