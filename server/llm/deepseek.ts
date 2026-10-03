@@ -51,8 +51,18 @@ export function toMessages(prompt: string): { messages: Message[]; prefix: strin
   return { messages, prefix };
 }
 
-// The keys of a grammar.ts objectGrammar, in order.
-const grammarKeys = (grammar: string) => [...grammar.matchAll(/"\\"(\w+)\\":"/g)].map((m) => m[1]);
+// The fields of a grammar.ts objectGrammar, in order, with the rule each one follows.
+const grammarFields = (grammar: string) => [...grammar.matchAll(/"\\"(\w+)\\":" ws (\w+)/g)].map((m) => [m[1], m[2]]);
+const grammarKeys = (grammar: string) => grammarFields(grammar).map(([k]) => k);
+
+// What each grammar.ts field rule allows, checked on the parsed value.
+const RULE_CHECKS: Record<string, (v: unknown) => boolean> = {
+  str: (v) => typeof v === 'string',
+  gender: (v) => typeof v === 'string',
+  age: (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 99,
+  list: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'),
+  bool: (v) => typeof v === 'boolean',
+};
 const isJsonGrammar = (grammar?: string) => !!grammar?.startsWith('root ::= "{"');
 
 function hasLatin(value: unknown): boolean {
@@ -68,7 +78,7 @@ function fits(text: string, grammar?: string): boolean {
   if (!isJsonGrammar(grammar)) return !hasLatin(text);
   try {
     const obj = JSON.parse(text);
-    return grammarKeys(grammar).every((k) => k in obj) && !hasLatin(obj);
+    return grammarFields(grammar).every(([k, rule]) => RULE_CHECKS[rule]?.(obj[k]) ?? k in obj) && !hasLatin(obj);
   } catch {
     return false;
   }
