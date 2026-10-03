@@ -111,22 +111,34 @@ export interface BranchInfo {
   activeAt: string;
 }
 
-// A model service the reader registered in 设置 (KoboldCpp at an address).
+// A model service the reader registered in 设置: KoboldCpp at an address, or DeepSeek's cloud API.
 export interface ModelEntry {
   id: string;
   name: string;
+  // KoboldCpp's address. For DeepSeek, the API address (normally https://api.deepseek.com).
   url: string;
+  // Missing for KoboldCpp.
+  kind?: 'deepseek';
+  // DeepSeek only: which model (deepseek-flash, deepseek-v4-pro) and the API key.
+  cloudModel?: string;
+  apiKey?: string;
   // Not shown in the app: per-model overrides of the prose samplers and the prompt budget in tokens.
   samplers?: Record<string, number | string[]>;
   promptBudget?: number;
 }
 
-export interface ModelInfo extends ModelEntry {
+// What the app sees: the key itself never leaves the server.
+export interface ModelInfo extends Omit<ModelEntry, 'apiKey'> {
+  hasKey?: boolean;
+  // The one every story uses.
   preferred: boolean;
   online: boolean;
-  // What KoboldCpp reports when it is running.
+  // What KoboldCpp reports when it is running; for DeepSeek, the model name.
   model?: string;
   maxContext?: number;
+  // DeepSeek: account balance, and why it can't be used right now.
+  balance?: string;
+  error?: string;
 }
 
 // The model in use right now.

@@ -1,10 +1,14 @@
-// The model services the reader has registered. Only one GPU, so normally only one is running; 一梦
-// uses the preferred one when it is up and otherwise whichever answers. The list lives in the
-// settings table (so it travels with backups); config.json's koboldUrl seeds the first entry.
+// The model services the reader has registered: KoboldCpp on the PC (one GPU, so normally only one
+// is running) or DeepSeek's cloud API. Every story uses the one the reader picked. When that is a
+// local model that isn't running, another running local model stands in; the cloud is never picked
+// on its own (it costs money and sends the story out), and a picked cloud model has no stand-in.
+// The list lives in the settings table (so it travels with backups, API key included);
+// config.json's koboldUrl seeds the first entry.
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../story/repo.ts';
 import { loadConfig } from '../config.ts';
 import { Kobold, PROSE_SAMPLERS, type Samplers } from './kobold.ts';
+import { DeepSeek, DEEPSEEK_MODELS, DEEPSEEK_URL } from './deepseek.ts';
 import type { ModelEntry, ModelInfo } from '../../shared/types.ts';
 
 export const config = loadConfig();
@@ -19,6 +23,14 @@ const REPLY_ROOM = 1300;
 // model kept to the rules and wrapped up scenes better at 1.0 than at 0.8; the 9B drifts at 1.0.
 const LARGE_MODEL_B = 20;
 const LARGE_MODEL_SAMPLERS: Samplers = { temperature: 1.0 };
+
+// DeepSeek takes only temperature (no Min-P or DRY, and top_p is fixed outside thinking mode).
+// DeepSeek's docs suggest 1.5 for creative writing; with no tail cut-off 1.3 is the safer start.
+const CLOUD_PROSE_SAMPLERS: Samplers = { temperature: 1.3 };
+// The cloud context is huge and cached input is nearly free, so more of the story fits. The history
+// is trimmed in steps of this many beats so the prompt's start stays the same (and cached) a while.
+const CLOUD_PROMPT_BUDGET = 60000;
+const CLOUD_HISTORY_STEP = 20;
 
 export function listModels(): ModelEntry[] {
   const raw = getSetting('models');
@@ -36,7 +48,8 @@ function saveModels(list: ModelEntry[]): void {
 export function preferredId(): string | null {
   const id = getSetting('preferredModel');
   const list = listModels();
-  return list.some((m) => m.id === id) ? id : (list[0]?.id ?? null);
+  // Without a valid pick, fall back to a local model, never silently to the cloud.
+  return list.some((m) => m.id === id) ? id : ((list.find((m) => m.kind !== 'deepseek') ?? list[0])?.id ?? null);
 }
 
 export function setPreferred(id: string): void {
@@ -50,18 +63,43 @@ const cleanUrl = (url: string) => {
   return u;
 };
 
-export function addModel(name: string, url: string): ModelEntry {
-  const entry = { id: randomUUID(), name: name.trim() || '模型', url: cleanUrl(url) };
+export interface ModelFields {
+  name?: string;
+  url?: string;
+  kind?: 'deepseek';
+  cloudModel?: string;
+  apiKey?: string;
+}
+
+const pickCloudModel = (m?: string) => (m && DEEPSEEK_MODELS.includes(m) ? m : DEEPSEEK_MODELS[0]);
+
+export function addModel(f: ModelFields): ModelEntry {
+  const entry: ModelEntry =
+    f.kind === 'deepseek'
+      ? {
+          id: randomUUID(),
+          name: f.name?.trim() || 'DeepSeek',
+          url: cleanUrl(f.url ?? '') || DEEPSEEK_URL,
+          kind: 'deepseek',
+          cloudModel: pickCloudModel(f.cloudModel),
+          apiKey: f.apiKey?.trim() ?? '',
+        }
+      : { id: randomUUID(), name: f.name?.trim() || '模型', url: cleanUrl(f.url ?? '') };
   saveModels([...listModels(), entry]);
   return entry;
 }
 
-export function updateModel(id: string, patch: { name?: string; url?: string }): ModelEntry | null {
+export function updateModel(id: string, patch: ModelFields): ModelEntry | null {
   const list = listModels();
   const entry = list.find((m) => m.id === id);
   if (!entry) return null;
   if (patch.name !== undefined) entry.name = patch.name.trim() || entry.name;
   if (patch.url !== undefined) entry.url = cleanUrl(patch.url) || entry.url;
+  if (entry.kind === 'deepseek') {
+    if (patch.cloudModel !== undefined) entry.cloudModel = pickCloudModel(patch.cloudModel);
+    // An empty key field means "keep the one saved".
+    if (patch.apiKey?.trim()) entry.apiKey = patch.apiKey.trim();
+  }
   saveModels(list);
   return entry;
 }
@@ -75,55 +113,84 @@ export function deleteModel(id: string): boolean {
 
 // ----- Which one is running -----
 
-const clients = new Map<string, Kobold>();
-const client = (url: string) => {
-  let k = clients.get(url);
-  if (!k) clients.set(url, (k = new Kobold(url)));
-  return k;
-};
+type Client = Kobold | DeepSeek;
+const clients = new Map<string, Client>();
+function client(entry: ModelEntry): Client {
+  const key = entry.kind === 'deepseek' ? `${entry.url}|${entry.cloudModel}|${entry.apiKey}` : entry.url;
+  let c = clients.get(key);
+  if (!c) {
+    c = entry.kind === 'deepseek' ? new DeepSeek(entry.url, entry.apiKey ?? '', entry.cloudModel ?? '') : new Kobold(entry.url);
+    clients.set(key, c);
+  }
+  return c;
+}
 
 export interface Active {
   entry: ModelEntry;
-  kobold: Kobold;
+  client: Client;
   model: string;
   maxContext: number;
 }
 
+export const isCloud = (entry: ModelEntry) => entry.kind === 'deepseek';
+
 // Probes are cached briefly: every generation asks, and an unreachable address can take seconds.
 const PROBE_TTL = 15_000;
-let probed: { at: number; result: Promise<ModelInfo[]> } | null = null;
+const probes = new Map<string, { at: number; result: Promise<ModelInfo> }>();
 
 export function forget(): void {
-  probed = null;
+  probes.clear();
 }
 
-export function probeAll(): Promise<ModelInfo[]> {
-  if (probed && Date.now() - probed.at < PROBE_TTL) return probed.result;
-  const preferred = preferredId();
-  const result = Promise.all(
-    listModels().map(async (entry): Promise<ModelInfo> => {
-      const s = await client(entry.url).status();
-      return { ...entry, preferred: entry.id === preferred, online: s.ok, model: s.model, maxContext: s.maxContext };
-    }),
-  );
-  probed = { at: Date.now(), result };
+function probe(entry: ModelEntry, preferred: string | null): Promise<ModelInfo> {
+  const cached = probes.get(entry.id);
+  if (cached && Date.now() - cached.at < PROBE_TTL) return cached.result;
+  const result = client(entry)
+    .status()
+    .then((s): ModelInfo => {
+      const { apiKey, ...shown } = entry;
+      const info: ModelInfo = { ...shown, preferred: entry.id === preferred, online: s.ok, model: s.model, maxContext: s.maxContext };
+      if (isCloud(entry)) Object.assign(info, { hasKey: !!apiKey, balance: 'balance' in s ? s.balance : undefined, error: s.error });
+      return info;
+    });
+  probes.set(entry.id, { at: Date.now(), result });
   return result;
 }
 
-export async function active(): Promise<Active | null> {
-  const all = await probeAll();
-  const pick = all.find((m) => m.online && m.preferred) ?? all.find((m) => m.online);
-  if (!pick) return null;
-  const { preferred: _p, online: _o, model, maxContext, ...entry } = pick;
-  return { entry, kobold: client(entry.url), model: model ?? '', maxContext: maxContext ?? 32768 };
+export function probeAll(): Promise<ModelInfo[]> {
+  const preferred = preferredId();
+  return Promise.all(listModels().map((entry) => probe(entry, preferred)));
 }
 
-// Like active(), but fails with a message for the reader when nothing is running.
+// The model to use, with why there is none when nothing can be used.
+async function choose(): Promise<{ active: Active | null; error: string }> {
+  const list = listModels();
+  const preferred = preferredId();
+  const chosen = list.find((m) => m.id === preferred);
+  const toActive = (info: ModelInfo): Active => {
+    const entry = list.find((m) => m.id === info.id)!;
+    return { entry, client: client(entry), model: info.model ?? '', maxContext: info.maxContext ?? 32768 };
+  };
+  // A picked cloud model is used alone, so the local ones aren't probed.
+  if (chosen && isCloud(chosen)) {
+    const info = await probe(chosen, preferred);
+    return { active: info.online ? toActive(info) : null, error: info.error ?? '连不上 DeepSeek，请检查网络' };
+  }
+  const local = await Promise.all(list.filter((m) => !isCloud(m)).map((m) => probe(m, preferred)));
+  const pick = local.find((m) => m.online && m.preferred) ?? local.find((m) => m.online);
+  return { active: pick ? toActive(pick) : null, error: '连不上模型，请确认电脑上的 KoboldCpp 已经打开' };
+}
+
+export async function active(): Promise<Active | null> {
+  return (await choose()).active;
+}
+
+// Like active(), but fails with a message for the reader when nothing can be used.
 export async function requireActive(): Promise<Active> {
-  const a = await active();
-  if (a) return a;
+  const { active, error } = await choose();
+  if (active) return active;
   forget();
-  throw new Error('连不上模型，请确认电脑上的 KoboldCpp 已经打开');
+  throw new Error(error);
 }
 
 // Parameter count in billions, read from the model's file name ("…-27B-…").
@@ -133,10 +200,18 @@ export function sizeB(model: string): number | null {
 }
 
 export function proseSamplers(a: Active): Samplers {
+  if (isCloud(a.entry)) return { ...CLOUD_PROSE_SAMPLERS, ...a.entry.samplers };
   const large = (sizeB(a.model) ?? 0) >= LARGE_MODEL_B;
   return { ...PROSE_SAMPLERS, ...(large ? LARGE_MODEL_SAMPLERS : {}), ...config.samplers, ...a.entry.samplers };
 }
 
 export function promptBudget(a: Active): number {
-  return Math.min(a.entry.promptBudget ?? DEFAULT_PROMPT_BUDGET, a.maxContext - REPLY_ROOM);
+  const fallback = isCloud(a.entry) ? CLOUD_PROMPT_BUDGET : DEFAULT_PROMPT_BUDGET;
+  return Math.min(a.entry.promptBudget ?? fallback, a.maxContext - REPLY_ROOM);
+}
+
+// How many beats at a time the oldest history is dropped in (see buildPrompt). Local models drop one
+// at a time: their budget is small and every beat of context counts.
+export function historyStep(a: Active): number {
+  return isCloud(a.entry) ? CLOUD_HISTORY_STEP : 1;
 }

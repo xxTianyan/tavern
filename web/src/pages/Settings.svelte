@@ -33,6 +33,15 @@
   let editing = $state<string | null>(null);
   let modelName = $state('');
   let modelUrl = $state('');
+  // DeepSeek's fields; `cloud` says which kind of form is open.
+  let cloud = $state(false);
+  let cloudModel = $state('deepseek-flash');
+  let apiKey = $state('');
+  let keySaved = $state(false);
+  const cloudModels = [
+    { key: 'deepseek-flash', label: 'Flash · 快、便宜' },
+    { key: 'deepseek-v4-pro', label: 'Pro · 更强、约贵三倍' },
+  ];
   async function loadModels() {
     models = null;
     try {
@@ -42,18 +51,25 @@
     }
   }
   onMount(loadModels);
-  function editModel(m: ModelInfo | null) {
+  function editModel(m: ModelInfo | null, asCloud = false) {
     editing = m?.id ?? 'new';
-    modelName = m?.name ?? '';
-    modelUrl = m?.url ?? 'http://127.0.0.1:5002';
+    cloud = m ? m.kind === 'deepseek' : asCloud;
+    modelName = m?.name ?? (cloud ? 'DeepSeek' : '');
+    modelUrl = m?.url ?? (cloud ? '' : 'http://127.0.0.1:5002');
+    cloudModel = m?.cloudModel ?? 'deepseek-flash';
+    apiKey = '';
+    keySaved = !!m?.hasKey;
     error = done = '';
   }
   function saveModel(e: SubmitEvent) {
     e.preventDefault();
     const id = editing;
+    const fields: api.ModelFields = cloud
+      ? { name: modelName, kind: 'deepseek', cloudModel, apiKey }
+      : { name: modelName, url: modelUrl };
     task('正在保存……', async () => {
-      if (id === 'new') await api.addModel(modelName, modelUrl);
-      else if (id) await api.updateModel(id, modelName, modelUrl);
+      if (id === 'new') await api.addModel(fields);
+      else if (id) await api.updateModel(id, fields);
       editing = null;
       await loadModels();
     }, 'models');
@@ -185,12 +201,31 @@
 
 {#snippet modelForm(removable: string | null)}
   <form class="password" onsubmit={saveModel}>
-    <input id="model-name" placeholder="名字，比如：27B 精写" bind:value={modelName} />
-    <input id="model-url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="地址，比如：http://127.0.0.1:5002" bind:value={modelUrl} />
+    {#if cloud}
+      <input id="model-name" placeholder="名字" bind:value={modelName} />
+      <div class="chips">
+        {#each cloudModels as c (c.key)}
+          <button type="button" class="chip" class:on={cloudModel === c.key} onclick={() => (cloudModel = c.key)}>{c.label}</button>
+        {/each}
+      </div>
+      <input
+        id="model-key"
+        type="password"
+        autocapitalize="off"
+        autocorrect="off"
+        autocomplete="off"
+        placeholder={keySaved ? 'API Key 已填写，留空不改' : 'API Key（在 platform.deepseek.com 创建）'}
+        bind:value={apiKey}
+      />
+      <p class="lead">故事内容会发到 DeepSeek 的服务器。DeepSeek 有内容审核，部分内容可能写不出来。</p>
+    {:else}
+      <input id="model-name" placeholder="名字，比如：27B 精写" bind:value={modelName} />
+      <input id="model-url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="地址，比如：http://127.0.0.1:5002" bind:value={modelUrl} />
+    {/if}
     <div class="buttons">
       {#if removable}<button type="button" class="danger" disabled={!!busy} onclick={() => removeModel(removable)}>删除</button>{/if}
       <button type="button" onclick={() => (editing = null)}>取消</button>
-      <button type="submit" class="primary" disabled={!!busy || !modelUrl.trim()}>保存</button>
+      <button type="submit" class="primary" disabled={!!busy || (cloud ? !keySaved && !apiKey.trim() : !modelUrl.trim())}>保存</button>
     </div>
   </form>
 {/snippet}
@@ -211,7 +246,7 @@
 
     <section>
       <h2>模型</h2>
-      <p class="lead">一梦会自动使用正在运行的模型。几个同时运行时，用标着"首选"的那个。</p>
+      <p class="lead">所有故事都用标着"使用中"的模型。它是本地模型但没在运行时，会改用另一个正在运行的本地模型；不会自动换成 DeepSeek。</p>
       {#if models === null}
         <p class="lead">检查中……</p>
       {:else}
@@ -222,16 +257,21 @@
             <div class="row">
               <button class="model" onclick={() => editModel(m)}>
                 <span><i class="dot" class:on={m.online}></i>{m.name}</span>
-                <small>{m.online ? `运行中 · ${m.model}` : `没有运行 · ${m.url}`}</small>
+                {#if m.kind === 'deepseek'}
+                  <small>{m.online ? `可以使用 · ${m.model}` : (m.error ?? '连不上')}{m.balance ? ` · 余额 ${m.balance}` : ''}</small>
+                {:else}
+                  <small>{m.online ? `运行中 · ${m.model}` : `没有运行 · ${m.url}`}</small>
+                {/if}
               </button>
-              {#if m.preferred}<em>首选</em>{:else}<button class="link" disabled={!!busy} onclick={() => prefer(m.id)}>设为首选</button>{/if}
+              {#if m.preferred}<em>使用中</em>{:else}<button class="link" disabled={!!busy} onclick={() => prefer(m.id)}>使用这个</button>{/if}
             </div>
           {/if}
         {/each}
         {#if editing === 'new'}
           {@render modelForm(null)}
         {:else}
-          <button class="row" onclick={() => editModel(null)}><span>添加模型</span><em>KoboldCpp 的地址</em></button>
+          <button class="row" onclick={() => editModel(null)}><span>添加本地模型</span><em>KoboldCpp 的地址</em></button>
+          <button class="row" onclick={() => editModel(null, true)}><span>添加 DeepSeek</span><em>云端，需要 API Key</em></button>
         {/if}
         <button class="row" disabled={!!busy} onclick={loadModels}><span>重新检测</span><em>刚打开或关掉了模型</em></button>
       {/if}

@@ -63,8 +63,16 @@ export const getGeneration = () => json<{ storyId: number | null }>('/api/genera
 export const getApp = () => json<{ lastStoryId: number | null }>('/api/app');
 export const getStatus = () => json<ModelStatus>('/api/status');
 export const listModels = () => json<ModelInfo[]>('/api/models');
-export const addModel = (name: string, url: string) => json('/api/models', send('POST', { name, url }));
-export const updateModel = (id: string, name: string, url: string) => json(`/api/models/${id}`, send('PUT', { name, url }));
+// For DeepSeek, `kind: 'deepseek'` with the model name and API key (left empty to keep the saved key).
+export interface ModelFields {
+  name: string;
+  url?: string;
+  kind?: 'deepseek';
+  cloudModel?: string;
+  apiKey?: string;
+}
+export const addModel = (f: ModelFields) => json('/api/models', send('POST', f));
+export const updateModel = (id: string, f: ModelFields) => json(`/api/models/${id}`, send('PUT', f));
 export const deleteModel = (id: string) => json(`/api/models/${id}`, send('DELETE'));
 export const preferModel = (id: string) => json(`/api/models/${id}/preferred`, send('PUT'));
 export const listStories = () => json<StorySummary[]>('/api/stories');

@@ -1,4 +1,4 @@
-// The model every call goes to: whichever registered service is running (see models.ts).
+// The model every call goes to: the one picked in 设置, KoboldCpp or DeepSeek (see models.ts).
 import type { GenParams, StreamChunk } from './kobold.ts';
 import { forget, proseSamplers, requireActive, type Active } from './models.ts';
 import type { ModelStatus } from '../../shared/types.ts';
@@ -27,20 +27,20 @@ function lost(err: unknown): never {
 export const kobold = {
   async generate(prompt: string | ((a: Active) => string), params: CallParams = {}): Promise<string> {
     const [a, p] = await use(params);
-    return a.kobold.generate(typeof prompt === 'function' ? prompt(a) : prompt, p).catch(lost);
+    return a.client.generate(typeof prompt === 'function' ? prompt(a) : prompt, p).catch(lost);
   },
 
   async *stream(prompt: string | ((a: Active) => string), params: CallParams = {}): AsyncGenerator<StreamChunk> {
     const [a, p] = await use(params);
     try {
-      yield* a.kobold.stream(typeof prompt === 'function' ? prompt(a) : prompt, p);
+      yield* a.client.stream(typeof prompt === 'function' ? prompt(a) : prompt, p);
     } catch (err) {
       lost(err);
     }
   },
 
   async abort(): Promise<void> {
-    await current?.kobold.abort();
+    await current?.client.abort();
   },
 
   async status(): Promise<ModelStatus> {

@@ -130,6 +130,9 @@ export interface PromptOptions {
   impersonate?: { hint: string };
   // Token budget for the prompt; defaults to PROMPT_BUDGET.
   budget?: number;
+  // Drop the oldest history this many beats at a time, so the prompt's start stays the same for a
+  // while and a cloud model's prompt cache keeps hitting (server/llm/models.ts historyStep).
+  step?: number;
 }
 
 // Asks for the reader's next move instead of the story's next beat.
@@ -211,6 +214,12 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
     if (cost > room && history.length > 0) break;
     room -= cost;
     history.unshift(usable[i]);
+  }
+  const step = opts.step ?? 1;
+  const start = usable.length - history.length;
+  if (start > 0 && step > 1) {
+    const aligned = Math.ceil(start / step) * step;
+    if (aligned < usable.length) history.splice(0, aligned - start);
   }
   const omitted = history.length < usable.length;
 

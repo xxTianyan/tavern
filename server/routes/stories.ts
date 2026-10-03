@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { kobold } from '../llm/model.ts';
-import { promptBudget, type Active } from '../llm/models.ts';
+import { historyStep, promptBudget, type Active } from '../llm/models.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
 import { CHINESE_TEXT } from '../llm/grammar.ts';
@@ -189,7 +189,7 @@ export async function storyRoutes(app: FastifyInstance) {
 
       await withGpu(async () => {
         if (job.stopped) return;
-        const prompt = (a: Active) => promptFor(storyId, { beforeSeq: opts.rewrite?.seq, extend: opts.extend, budget: promptBudget(a) });
+        const prompt = (a: Active) => promptFor(storyId, { beforeSeq: opts.rewrite?.seq, extend: opts.extend, budget: promptBudget(a), step: historyStep(a) });
         let cut = -1;
         const params = { maxLength: MAX_BEAT_TOKENS, prose: true, grammar: CHINESE_TEXT, stop: STOP };
         for await (const chunk of kobold.stream(prompt, params)) {
@@ -267,7 +267,7 @@ export async function storyRoutes(app: FastifyInstance) {
       await withGpu(async () => {
         if (job.stopped) return;
         const hint = String(req.body?.hint ?? '').slice(0, 500);
-        const prompt = (a: Active) => promptFor(storyId, { impersonate: { hint }, budget: promptBudget(a) });
+        const prompt = (a: Active) => promptFor(storyId, { impersonate: { hint }, budget: promptBudget(a), step: historyStep(a) });
         const params = { maxLength: MAX_IMPERSONATE_TOKENS, prose: true, grammar: CHINESE_TEXT, stop: STOP };
         for await (const chunk of kobold.stream(prompt, params)) {
           if (chunk.text) {

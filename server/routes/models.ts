@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import * as models from '../llm/models.ts';
 
 type IdParams = { Params: { id: string } };
-type Fields = { Body: { name?: string; url?: string } };
+type Fields = { Body: models.ModelFields };
 
 export async function modelRoutes(app: FastifyInstance) {
   // Each registered service with whether it is running now.
@@ -12,13 +12,19 @@ export async function modelRoutes(app: FastifyInstance) {
   });
 
   app.post<Fields>('/api/models', (req, reply) => {
-    if (!req.body?.url?.trim()) return reply.code(400).send({ error: '请填写地址' });
-    return models.addModel(req.body.name ?? '', req.body.url);
+    const body = req.body ?? {};
+    if (body.kind === 'deepseek') {
+      if (!body.apiKey?.trim()) return reply.code(400).send({ error: '请填写 API Key' });
+    } else if (!body.url?.trim()) return reply.code(400).send({ error: '请填写地址' });
+    const { apiKey: _k, ...entry } = models.addModel(body);
+    return entry;
   });
 
   app.put<IdParams & Fields>('/api/models/:id', (req, reply) => {
     const entry = models.updateModel(req.params.id, req.body ?? {});
-    return entry ?? reply.code(404).send({ error: '找不到这个模型' });
+    if (!entry) return reply.code(404).send({ error: '找不到这个模型' });
+    const { apiKey: _k, ...shown } = entry;
+    return shown;
   });
 
   app.delete<IdParams>('/api/models/:id', (req, reply) => {

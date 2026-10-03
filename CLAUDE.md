@@ -22,7 +22,7 @@
 
 - Mac 上开发：`npm run dev`（Vite 5173 + 服务端 8000，服务端用 `node --watch` 直接跑 TypeScript）。iPhone 打开 `http://192.168.0.102:5173`。
 - 浏览器预览：预览启动器没有权限读桌面目录，所以用 Bash 后台运行 `npm run dev`，再用 `preview_start` 的 `url` 方式打开 `http://localhost:5173`。浏览器面板经常是隐藏的，截图和点击会失败，改用 `javascript_tool` 和 `get_page_text` 验证。
-- 模型地址在设置页的"模型"里登记（`settings` 表的 `models`）；Mac 上是 9B `http://192.168.0.104:5001`、27B `http://192.168.0.104:5002`。`data/config.json` 的 `koboldUrl` 只用来生成第一条。查用户是否在用显卡时两个端口都要看。
+- 模型地址在设置页的"模型"里登记（`settings` 表的 `models`，也可以登记 DeepSeek）；Mac 上是 9B `http://192.168.0.104:5001`、27B `http://192.168.0.104:5002`。`data/config.json` 的 `koboldUrl` 只用来生成第一条。查用户是否在用显卡时两个端口都要看。
 - 数据在 `data/`（SQLite `tavern.db` + `avatars/` + 自动备份 `backups/`），不进 git。测试导入、恢复等会改数据的功能时，用 `TAVERN_DATA=<临时目录>` 另起一个服务端（临时目录里放一份 `config.json` 指定别的端口），不要动用户的数据。数据库迁移在 `server/db/migrations.ts`，只能追加，不能改已有条目。
 - 提交信息用英文，结尾带 `Co-Authored-By` 行。每完成一步提交并推送。
 
@@ -59,6 +59,8 @@
 
 14. 接入 27B（2026-10-04）：设置页登记多个模型，一梦自动用正在运行的（都在运行时用首选）；大模型（≥20B）正文温度 1.0；提示词预算按模型上下文上限裁；非流式超时 10 分钟。9B / 27B 对比页 https://claude.ai/artifact/PfmY2TrHtXeGn29CBrmGQS ，结论在 `TECH_DESIGN.md` §4.1.1、§4.4.1。
 
+15. 接入 DeepSeek（2026-10-04）：设置页"添加 DeepSeek"（Flash / Pro + API Key），所有故事都用标着"使用中"的模型；云端从不被自动选上。适配层 `server/llm/deepseek.ts` 把 ChatML 拆回 messages、预填用前缀续写、JSON 模式加检查重试代替语法；正文温度 1.3；提示词预算 60000，历史按 20 段一批丢弃以命中缓存。细节在 `TECH_DESIGN.md` §4.1.2。
+
 接下来：待定。
 - 实验页面（Artifact）：短篇对比 https://claude.ai/artifact/EF6TEhEFyGEaPSEqt9iQuo ，长篇对比 https://claude.ai/artifact/LRWEe6WwKtVyiBTUZQVee6 ；结论摘要在 `TECH_DESIGN.md` §4.4.1。
 - 暂不做：完整的后台导演和故事骨架（如果以后做，骨架默认对用户隐藏）；备选是用户主动点的"让故事发生点什么"按钮，待用户决定。
@@ -69,6 +71,9 @@
 思考模式：正文生成保持关闭（提示词里预填空思考块，KoboldCpp 的 reasoning effort 设置对原始文本接口无效）。如果以后发现剧情不连贯或分章判断不准，可以试：① 只给后台的状态整理和分章判断开启思考；② 在故事设置里加按故事开启的"先构思再写"开关。
 
 ## 待用户验证
+
+- DeepSeek：真实接口还没跑过（只用假服务测过）；正文温度 1.3 是否合适；前缀续写（接着写）在真实接口上是否正常；内容审核拦截的实际频率
+- 在外面用 DeepSeek 需要两件事：运行一梦服务端的电脑开着（不需要开 KoboldCpp），以及手机能从外网连回家（待用户决定方案）
 
 - 27B 在真实长故事里的效果（温度 1.0 是否稳、会不会跑题）和等待时间
 - Windows 上的一梦也要在设置里登记 27B（`http://127.0.0.1:5002`）
