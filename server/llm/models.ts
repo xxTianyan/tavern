@@ -25,8 +25,8 @@ const LARGE_MODEL_B = 20;
 const LARGE_MODEL_SAMPLERS: Samplers = { temperature: 1.0 };
 
 // DeepSeek takes only temperature (no Min-P or DRY, and top_p is fixed outside thinking mode).
-// DeepSeek's docs suggest 1.5 for creative writing; with no tail cut-off 1.3 is the safer start.
-const CLOUD_PROSE_SAMPLERS: Samplers = { temperature: 1.3 };
+// 1.5 is DeepSeek's own suggestion for creative writing (the reader's choice, 2026-10-04).
+const CLOUD_PROSE_SAMPLERS: Samplers = { temperature: 1.5 };
 // The cloud context is huge and cached input is nearly free, so more of the story fits. The history
 // is trimmed in steps of this many beats so the prompt's start stays the same (and cached) a while.
 const CLOUD_PROMPT_BUDGET = 60000;

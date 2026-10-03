@@ -59,7 +59,7 @@
 
 14. 接入 27B（2026-10-04）：设置页登记多个模型，一梦自动用正在运行的（都在运行时用首选）；大模型（≥20B）正文温度 1.0；提示词预算按模型上下文上限裁；非流式超时 10 分钟。9B / 27B 对比页 https://claude.ai/artifact/PfmY2TrHtXeGn29CBrmGQS ，结论在 `TECH_DESIGN.md` §4.1.1、§4.4.1。
 
-15. 接入 DeepSeek（2026-10-04）：设置页"添加 DeepSeek"（Flash / Pro + API Key），所有故事都用标着"使用中"的模型；云端从不被自动选上。适配层 `server/llm/deepseek.ts` 把 ChatML 拆回 messages、预填用前缀续写、JSON 模式加检查重试代替语法；正文温度 1.3；提示词预算 60000，历史按 20 段一批丢弃以命中缓存。细节在 `TECH_DESIGN.md` §4.1.2。
+15. 接入 DeepSeek（2026-10-04）：设置页"添加 DeepSeek"（Flash / Pro + API Key），所有故事都用标着"使用中"的模型；云端从不被自动选上。适配层 `server/llm/deepseek.ts` 把 ChatML 拆回 messages、预填用前缀续写、JSON 模式加检查重试代替语法；正文温度 1.5；提示词预算 60000，历史按 20 段一批丢弃以命中缓存。细节在 `TECH_DESIGN.md` §4.1.2。
 
 接下来：待定。
 - 实验页面（Artifact）：短篇对比 https://claude.ai/artifact/EF6TEhEFyGEaPSEqt9iQuo ，长篇对比 https://claude.ai/artifact/LRWEe6WwKtVyiBTUZQVee6 ；结论摘要在 `TECH_DESIGN.md` §4.4.1。
@@ -72,7 +72,7 @@
 
 ## 待用户验证
 
-- DeepSeek：真实接口还没跑过（只用假服务测过）；正文温度 1.3 是否合适；前缀续写（接着写）在真实接口上是否正常；内容审核拦截的实际频率
+- DeepSeek：真实接口还没跑过（只用假服务测过）；正文温度 1.5 是否合适（没有截尾，可能偶尔出怪词）；前缀续写（接着写）在真实接口上是否正常；内容审核拦截的实际频率
 - 在外面用 DeepSeek 需要两件事：运行一梦服务端的电脑开着（不需要开 KoboldCpp），以及手机能从外网连回家（待用户决定方案）
 
 - 27B 在真实长故事里的效果（温度 1.0 是否稳、会不会跑题）和等待时间
