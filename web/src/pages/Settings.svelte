@@ -5,6 +5,7 @@
   import { go } from '../lib/router.svelte.ts';
   import { saveFromUrl } from '../lib/files.ts';
   import { getTheme, setTheme, type Theme } from '../lib/theme.ts';
+  import { getSpeed, setSpeed, type Speed } from '../lib/pace.ts';
   import TabBar from '../components/TabBar.svelte';
 
   let backups = $state<BackupInfo[]>([]);
@@ -98,6 +99,19 @@
   function pickTheme(t: Theme) {
     theme = t;
     setTheme(t);
+  }
+
+  // ----- 文字速度 -----
+  let speed = $state<Speed>(getSpeed());
+  const speeds: { key: Speed; label: string }[] = [
+    { key: 'slow', label: '慢' },
+    { key: 'normal', label: '适中' },
+    { key: 'fast', label: '快' },
+    { key: 'instant', label: '不限' },
+  ];
+  function pickSpeed(s: Speed) {
+    speed = s;
+    setSpeed(s);
   }
 
   // ----- 访问密码 -----
@@ -283,6 +297,16 @@
       <div class="chips">
         {#each themes as t (t.key)}
           <button class="chip" class:on={theme === t.key} onclick={() => pickTheme(t.key)}>{t.label}</button>
+        {/each}
+      </div>
+    </section>
+
+    <section>
+      <h2>文字速度</h2>
+      <p class="lead">正文一个字一个字出现的速度。模型写得太快时，屏幕跟着滚动会来不及看。</p>
+      <div class="chips">
+        {#each speeds as s (s.key)}
+          <button class="chip" class:on={speed === s.key} onclick={() => pickSpeed(s.key)}>{s.label}</button>
         {/each}
       </div>
     </section>

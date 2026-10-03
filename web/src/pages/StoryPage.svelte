@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import type { Beat, ModelStatus, StoryDetail } from '../../../shared/types.ts';
+  import type { Beat, GenEvent, ModelStatus, StoryDetail } from '../../../shared/types.ts';
   import * as api from '../lib/api.ts';
+  import { Pacer } from '../lib/pace.ts';
   import { go } from '../lib/router.svelte.ts';
   import { autostart, pendingAction } from '../lib/storyDraft.svelte.ts';
   import { pageBusy } from '../lib/update.ts';
@@ -43,6 +44,8 @@
   let truncatedId = $state<number | null>(null);
   let status = $state<ModelStatus | null>(null);
   let scroller: HTMLElement;
+  // The stream being shown at reading pace; stopping shows the rest at once.
+  let pacer: Pacer<GenEvent> | null = null;
 
   $effect(() => {
     pageBusy.value = generating || editingId !== null;
@@ -182,7 +185,7 @@
     input = '';
     await follow();
     try {
-      await api.writeBeat(id, text, (e) => {
+      pacer = new Pacer<GenEvent>((e) => {
         if (!story) return;
         if (e.type === 'user') story.beats.push(e.beat);
         else if (e.type === 'token') streaming += e.text;
@@ -195,12 +198,16 @@
         }
         follow();
       });
+      await api.writeBeat(id, text, pacer.push);
+      await pacer.drain();
       watchMemory();
     } catch (err) {
+      pacer?.flush();
       await recover(err, () => write(text));
       // The text never reached the server, so give it back.
       if (text && story && !story.beats.some((b) => b.author === 'user' && b.text === text.trim())) input = text;
     } finally {
+      pacer = null;
       generating = false;
       streaming = '';
     }
@@ -257,7 +264,7 @@
     error = '';
     retry = null;
     try {
-      await api.regenerateBeat(id, beat.id, (e) => {
+      pacer = new Pacer<GenEvent>((e) => {
         if (e.type === 'token') streaming += e.text;
         else if (e.type === 'done' && e.beat) {
           cutAfter(e.removedAfter ?? beat.seq);
@@ -268,10 +275,14 @@
           retry = () => regenerate(beat);
         }
       });
+      await api.regenerateBeat(id, beat.id, pacer.push);
+      await pacer.drain();
       watchMemory();
     } catch (err) {
+      pacer?.flush();
       await recover(err, () => regenerate(beat));
     } finally {
+      pacer = null;
       generating = false;
       rewriteSeq = null;
       streaming = '';
@@ -289,7 +300,7 @@
     retry = null;
     await follow();
     try {
-      await api.continueBeat(id, beat.id, (e) => {
+      pacer = new Pacer<GenEvent>((e) => {
         if (e.type === 'token') streaming += e.text;
         else if (e.type === 'done' && e.beat) {
           replaceBeat(e.beat);
@@ -300,10 +311,14 @@
         }
         follow();
       });
+      await api.continueBeat(id, beat.id, pacer.push);
+      await pacer.drain();
       watchMemory();
     } catch (err) {
+      pacer?.flush();
       await recover(err, () => extend(beat));
     } finally {
+      pacer = null;
       generating = false;
       extendId = null;
       streaming = '';
@@ -432,7 +447,10 @@
     {generating}
     empty={!story || story.beats.length === 0}
     onsubmit={() => write(input)}
-    onstop={() => api.stopGeneration()}
+    onstop={() => {
+      api.stopGeneration();
+      pacer?.flush();
+    }}
     onimpersonate={impersonate}
   />
 </main>
