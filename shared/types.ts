@@ -222,6 +222,8 @@ export interface StoryState {
   time: string;
   place: string;
   present: string[];
+  // 人物档案: every named character but the protagonist, "名字：身份…", so made-up people keep who they are.
+  people: string[];
   relations: string[];
   open: string[];
   items: string[];

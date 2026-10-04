@@ -96,11 +96,12 @@
 
   // ----- state -----
   function blankState(): StoryState {
-    return { time: '', place: '', present: [], relations: [], open: [], items: [], facts: [], hidden: [] };
+    return { time: '', place: '', present: [], people: [], relations: [], open: [], items: [], facts: [], hidden: [] };
   }
   let stateDraft = $state<StoryState>(blankState());
-  const lists: { key: 'present' | 'relations' | 'open' | 'items' | 'facts' | 'hidden'; label: string }[] = [
+  const lists: { key: 'present' | 'people' | 'relations' | 'open' | 'items' | 'facts' | 'hidden'; label: string }[] = [
     { key: 'present', label: '在场人物' },
+    { key: 'people', label: '人物档案' },
     { key: 'relations', label: '人物关系' },
     { key: 'open', label: '未解决的事' },
     { key: 'items', label: '重要物品' },

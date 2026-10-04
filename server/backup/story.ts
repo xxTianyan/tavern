@@ -121,6 +121,7 @@ function cleanState(v: unknown): StoryState | null {
     time: str(s.time, 200),
     place: str(s.place, 200),
     present: strs(s.present),
+    people: strs(s.people),
     relations: strs(s.relations),
     open: strs(s.open),
     items: strs(s.items),

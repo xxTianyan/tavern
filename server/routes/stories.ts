@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { kobold } from '../llm/model.ts';
-import { historyStep, promptBudget, type Active } from '../llm/models.ts';
+import { historyStep, promptBudget, thinks, type Active } from '../llm/models.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
 import { CHINESE_TEXT } from '../llm/grammar.ts';
@@ -12,6 +12,7 @@ import { activate, lastUsed } from '../world/scan.ts';
 import * as memory from '../memory/repo.ts';
 import { memoryStatus, scheduleMemory } from '../memory/worker.ts';
 import { createFromInput } from '../story/create.ts';
+import { echoFilter } from '../story/echo.ts';
 import { getStyle, snapshotStyle } from '../styles/repo.ts';
 import type { Beat, GenEvent, ImpersonateEvent, NewStoryInput, Pov, StoryPatch, StoryState } from '../../shared/types.ts';
 
@@ -189,14 +190,26 @@ export async function storyRoutes(app: FastifyInstance) {
 
       await withGpu(async () => {
         if (job.stopped) return;
-        const prompt = (a: Active) => promptFor(storyId, { beforeSeq: opts.rewrite?.seq, extend: opts.extend, budget: promptBudget(a), step: historyStep(a) });
+        const prompt = (a: Active) =>
+          promptFor(storyId, {
+            beforeSeq: opts.rewrite?.seq,
+            extend: opts.extend,
+            think: thinks(a) && !opts.extend,
+            budget: promptBudget(a),
+            step: historyStep(a),
+          });
+        // The reader's input this beat answers, which the beat should not open by repeating.
+        const before = opts.rewrite && repo.getStory(storyId)!.beats.filter((b) => b.seq < opts.rewrite!.seq).at(-1);
+        const echo = echoFilter(opts.extend ? undefined : input || (before && before.author === 'user' ? before.text : undefined));
+        const add = (piece: string) => {
+          if (!piece) return;
+          text += piece;
+          send({ type: 'token', text: piece });
+        };
         let cut = -1;
         const params = { maxLength: MAX_BEAT_TOKENS, prose: true, grammar: CHINESE_TEXT, stop: STOP };
         for await (const chunk of kobold.stream(prompt, params)) {
-          if (chunk.text) {
-            text += chunk.text;
-            send({ type: 'token', text: chunk.text });
-          }
+          if (chunk.text) add(echo.push(chunk.text));
           if (chunk.finishReason === 'length') truncated = true;
           cut = text.indexOf('\n', SOFT_BEAT_CHARS);
           if (cut > 0) break;
@@ -204,7 +217,7 @@ export async function storyRoutes(app: FastifyInstance) {
         if (cut > 0) {
           text = text.slice(0, cut);
           await kobold.abort();
-        }
+        } else add(echo.end());
       });
       // Like SillyTavern's "trim incomplete sentences": a beat cut off by the length limit ends at
       // its last full sentence.
@@ -364,6 +377,7 @@ export async function storyRoutes(app: FastifyInstance) {
       time: String(s.time ?? '').trim(),
       place: String(s.place ?? '').trim(),
       present: list(s.present),
+      people: list(s.people),
       relations: list(s.relations),
       open: list(s.open),
       items: list(s.items),

@@ -7,7 +7,7 @@ import type { StoryMemory, StoryState, Summary } from '../../shared/types.ts';
 const now = () => new Date().toISOString();
 
 export function emptyState(): StoryState {
-  return { time: '', place: '', present: [], relations: [], open: [], items: [], facts: [], hidden: [] };
+  return { time: '', place: '', present: [], people: [], relations: [], open: [], items: [], facts: [], hidden: [] };
 }
 
 // The state on the latest beat (before `beforeSeq`) that has one.

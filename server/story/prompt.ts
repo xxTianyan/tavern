@@ -23,18 +23,21 @@ const POV: Record<Pov, string> = {
   third: '用第三人称叙述主角，称呼主角的名字；没有名字时称"他"或"她"。',
 };
 
-function rules(pov: Pov): string {
+function rules(pov: Pov, think = false): string {
   return `你是一部互动小说的叙述者，和读者一起写故事。读者扮演主角。
 
 写作规则：
 - ${POV[pov]}
 - 每次只写一个叙事节拍：不超过 500 字（对白多时自然段可以多，总字数不变），完成一个动作、一轮对话或一个小事件，在自然的停顿处结束。
 - 你负责旁白、环境和所有配角。不要替主角做重大决定，也不要替主角说关键台词；需要主角选择时，停在那里。
+- 前文写定的事不能改口：人物的身份、年级、职业、相互关系，谁说过什么话。安排反转或揭秘时，要和前文写过的每一处都对得上，对不上就不要这样揭。
+- 人物只知道自己亲眼见过、亲耳听过或别人告诉过的事。
 - 角色按剧情需要登场，不要把所有角色挤进同一场戏。标着"尚未登场"的角色，等剧情自然需要时再引入，一次只引入一个。
-- 读者的输入标着"行动""说"和"读者的安排"。行动和说的话都是主角的，接着它往下写，不要复述；读者可能用任何人称输入，续写时统一成上面的视角。读者的安排是读者希望接下来发生的事，不是主角的行动：照着安排写出情节，但不要把安排的话写进正文。
+- 读者的输入标着"行动""说"和"读者的安排"。行动和说的话都是主角的，已经发生了：直接写接下来的事，不要把它再写一遍；读者可能用任何人称输入，续写时统一成上面的视角。读者的安排是读者希望接下来发生的事，不是主角的行动：照着安排写出情节，但不要把安排的话写进正文。
 - 用简体中文叙述，语言风格和前文保持一致；外国人名、地名和外文用语都用中文写出。
 - 只输出正文。不要标题、不要编号、不要解释、不要提问读者，也不要跳出故事说话（比如提到范文、设定或别的故事）。
-- 未成年角色不涉及任何性相关的内容。`;
+- 未成年角色不涉及任何性相关的内容。${think ? `
+- 动笔前先在思考里核对：此刻谁在场，每个人知道什么、不知道什么；前文写定了哪些身份、关系和说过的话；读者这次的输入。正文不能和这些矛盾。` : ''}`;
 }
 
 const CONTINUE = '（继续）';
@@ -95,6 +98,7 @@ function stateNote(s: StoryState): string {
   const lines = [
     (s.time || s.place) && `时间地点：${[s.time, s.place].filter(Boolean).join('，')}`,
     s.present.length > 0 && `在场：${s.present.join('、')}`,
+    s.people.length > 0 && `人物档案（身份已写定，不能改）：\n${s.people.map((p) => `- ${p}`).join('\n')}`,
     s.relations.length > 0 && `关系：${s.relations.join('；')}`,
     s.open.length > 0 && `未解决：${s.open.join('；')}`,
     s.items.length > 0 && `物品：${s.items.join('；')}`,
@@ -149,6 +153,8 @@ export interface PromptOptions {
   // Write the protagonist's next move for the reader (SillyTavern's Impersonate), optionally
   // following the reader's hint. Not set: write the story.
   impersonate?: { hint: string };
+  // The model thinks before writing (DeepSeek): the rules ask it to check the story so far first.
+  think?: boolean;
   // Token budget for the prompt; defaults to PROMPT_BUDGET.
   budget?: number;
   // Drop the oldest history this many beats at a time, so the prompt's start stays the same for a
@@ -199,7 +205,7 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
   const cast = castSection(story, [...usable, ...(opts.extend ? [opts.extend] : [])], user);
   const lore = (entries: WorldEntry[] = []) => entries.map((e) => m(e.content.trim())).join('\n\n');
   const head = [
-    rules(story.pov),
+    rules(story.pov, opts.think),
     story.writingStyle && styleSection(story.writingStyle),
     story.background && `## 故事背景\n${m(story.background)}`,
     memory.world?.constant.length && `## 世界设定\n${lore(memory.world.constant)}`,
