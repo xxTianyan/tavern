@@ -64,6 +64,15 @@ export function selfName(story: StoryDetail): string {
   return story.protagonist.match(/名字：(.+)/)?.[1].trim() || '主角';
 }
 
+// Who the protagonist is, for the background tasks. In first- and second-person stories the text says
+// "我" or "你" while other characters use a name, which a small model took for someone else.
+export function protagonistLine(story: StoryDetail): string {
+  const name = story.protagonist.match(/名字：(.+)/)?.[1].trim();
+  if (story.pov === 'third') return name || '主角';
+  const self = selfName(story);
+  return `"${self}"${name ? `，名字叫${name}` : ''}（正文里的"${self}"就是主角，别的人物叫主角的名字或称呼时说的也是主角）`;
+}
+
 // The reader's input as the narrator sees it: each part labelled, so a small model doesn't have to
 // guess whose words they are or mistake a direction for the protagonist's move (shared/input.ts).
 export function inputText(story: StoryDetail, text: string, directions = true): string {
