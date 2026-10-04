@@ -66,8 +66,10 @@ export function selfName(story: StoryDetail): string {
 
 // Who the protagonist is, for the background tasks. In first- and second-person stories the text says
 // "我" or "你" while other characters use a name, which a small model took for someone else.
+export const protagonistName = (story: StoryDetail) => story.protagonist.match(/名字：(.+)/)?.[1].trim() || '';
+
 export function protagonistLine(story: StoryDetail): string {
-  const name = story.protagonist.match(/名字：(.+)/)?.[1].trim();
+  const name = protagonistName(story);
   if (story.pov === 'third') return name || '主角';
   const self = selfName(story);
   return `"${self}"${name ? `，名字叫${name}` : ''}（正文里的"${self}"就是主角，别的人物叫主角的名字或称呼时说的也是主角）`;
@@ -107,7 +109,7 @@ function stateNote(s: StoryState): string {
   const lines = [
     (s.time || s.place) && `时间地点：${[s.time, s.place].filter(Boolean).join('，')}`,
     s.present.length > 0 && `在场：${s.present.join('、')}`,
-    s.people.length > 0 && `人物档案（身份已写定，不能改）：\n${s.people.map((p) => `- ${p}`).join('\n')}`,
+    s.people.length > 0 && `人物档案（整理自前文，有出入时以前文为准）：\n${s.people.map((p) => `- ${p}`).join('\n')}`,
     s.relations.length > 0 && `关系：${s.relations.join('；')}`,
     s.open.length > 0 && `未解决：${s.open.join('；')}`,
     s.items.length > 0 && `物品：${s.items.join('；')}`,

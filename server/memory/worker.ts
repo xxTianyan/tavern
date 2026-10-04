@@ -2,10 +2,10 @@
 // chapter summaries and the rolling 前情提要. Runs at low GPU priority while the reader reads.
 import { friendlyError } from '../llm/errors.ts';
 import { estimateTokens } from '../llm/tokens.ts';
-import { beatText, protagonistLine, selfName } from '../story/prompt.ts';
+import { beatText, protagonistLine, protagonistName, selfName } from '../story/prompt.ts';
 import * as stories from '../story/repo.ts';
 import type { Beat, Chapter, StoryDetail } from '../../shared/types.ts';
-import { extendSynopsis, extractState, summarizeChapter } from './ai.ts';
+import { extendSynopsis, extractState, personName, summarizeChapter } from './ai.ts';
 import * as memory from './repo.ts';
 
 // A chapter needs at least this many AI beats before it may end (longer chapters, as chosen).
@@ -85,6 +85,10 @@ async function updateState(storyId: number): Promise<boolean> {
     previous: prev?.state ?? null,
     text: join(story, tail(fresh, 3000)),
   });
+
+  // 9B lists the protagonist among the others even when told the name.
+  const own = protagonistName(story);
+  if (own) result.state.people = result.state.people.filter((p) => personName(p) !== own);
 
   // The text may have changed while the model was busy; then this result is stale.
   const now = stories.getStory(storyId);

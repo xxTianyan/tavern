@@ -106,7 +106,7 @@ export function parseState(reply: string, previous: StoryState | null): Extracti
 
 // Who an archive entry is about: what comes before the colon, e.g. "林晚（学姐）".
 const heading = (entry: string) => entry.split(/[：:]/)[0].trim();
-const personName = (entry: string) => heading(entry).replace(/[（(].*$/, '').trim();
+export const personName = (entry: string) => heading(entry).replace(/[（(].*$/, '').trim();
 
 // Nobody drops out of the archive just because the model left them out this time: earlier entries
 // whose name (or alias) is missing from the new list are kept, after the new ones, within the limit.
