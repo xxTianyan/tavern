@@ -6,7 +6,7 @@ import { STOP } from '../llm/qwen.ts';
 import { CHINESE_TEXT } from '../llm/grammar.ts';
 import { friendlyError } from '../llm/errors.ts';
 import * as repo from '../story/repo.ts';
-import { buildPrompt, tidy, trimIncomplete, worldScanText, type PromptOptions } from '../story/prompt.ts';
+import { afterSentences, buildPrompt, tidy, trimIncomplete, worldScanText, type PromptOptions } from '../story/prompt.ts';
 import * as world from '../world/repo.ts';
 import { activate, lastUsed } from '../world/scan.ts';
 import * as memory from '../memory/repo.ts';
@@ -22,6 +22,10 @@ const MAX_BEAT_TOKENS = 800;
 // Styles written a line at a time (light novels, 修仙, 系统流) run on to the token limit whatever the
 // prompt says. Past this many characters, a beat stops at the next line break.
 const SOFT_BEAT_CHARS = 600;
+
+// 接着写 adds one or two sentences; it stops after the second and is never longer than this.
+const EXTEND_SENTENCES = 2;
+const MAX_EXTEND_TOKENS = 200;
 
 // Upper bound for a "替我写" suggestion; the prompt asks for at most 100 characters.
 const MAX_IMPERSONATE_TOKENS = 200;
@@ -207,11 +211,12 @@ export async function storyRoutes(app: FastifyInstance) {
           send({ type: 'token', text: piece });
         };
         let cut = -1;
-        const params = { maxLength: MAX_BEAT_TOKENS, prose: true, grammar: CHINESE_TEXT, stop: STOP };
+        const maxLength = opts.extend ? MAX_EXTEND_TOKENS : MAX_BEAT_TOKENS;
+        const params = { maxLength, prose: true, grammar: CHINESE_TEXT, stop: STOP };
         for await (const chunk of kobold.stream(prompt, params)) {
           if (chunk.text) add(echo.push(chunk.text));
           if (chunk.finishReason === 'length') truncated = true;
-          cut = text.indexOf('\n', SOFT_BEAT_CHARS);
+          cut = opts.extend ? afterSentences(text, EXTEND_SENTENCES) : text.indexOf('\n', SOFT_BEAT_CHARS);
           if (cut > 0) break;
         }
         if (cut > 0) {

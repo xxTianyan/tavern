@@ -41,6 +41,8 @@ function rules(pov: Pov, think = false): string {
 }
 
 const CONTINUE = '（继续）';
+// 接着写 adds a sentence or two to the last beat, not another beat (the reader's choice, 2026-10-04).
+const EXTEND = '（这一段还没写完。接着它往下写一到两句就停，简洁，不要开始新的场面。）';
 
 // The 文风 section. Samples tend to leak their people, places and props into the story, so the
 // sample is framed as a passage from an unrelated novel. That stops names and props; a memorable
@@ -284,12 +286,29 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
     if (last.role === 'user' && history.length > 0) last.content += `\n\n${ask}`;
     else turns.push({ role: 'user', content: ask });
   } else if (turns[turns.length - 1].role === 'assistant') turns.push({ role: 'user', content: CONTINUE });
+  if (opts.extend) turns[turns.length - 1].content += `\n\n${EXTEND}`;
 
   // The note goes right before the last turn.
   const note = noteFor(omitted);
   if (note) turns.splice(turns.length - 1, 0, { role: 'system', content: note });
 
   return chatml(turns, opts.extend ? opts.extend.text : '');
+}
+
+// Where the text ends after `n` full sentences (a sentence-ending mark with any closing quote, or the
+// end of a paragraph), or -1 before then. "……" doesn't count: it trails off inside sentences too.
+export function afterSentences(text: string, n: number): number {
+  let count = 0;
+  for (const m of text.matchAll(/[。！？!?][”’」』）)]*|\n/g)) {
+    // A line break ends a sentence only when nothing before it did (or it opens the text).
+    if (m[0] === '\n' && /^$|[。！？!?][”’」』）)]*$/.test(text.slice(0, m.index).trimEnd())) continue;
+    // Speech followed by its tag on the same line ("等等！”我喊道) goes on; with nothing after the
+    // quote yet, wait and see.
+    const next = text[m.index! + m[0].length];
+    if (/[”’」』]$/.test(m[0]) && next !== '\n') continue;
+    if (++count === n) return m.index! + m[0].length;
+  }
+  return -1;
 }
 
 // Cuts text back to its last complete sentence, unless that would lose most of it.
