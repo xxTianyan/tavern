@@ -48,6 +48,9 @@
   // Chapters that have begun but have no text yet (e.g. a brand-new story).
   const pending = $derived(chapters.filter((c) => c.firstSeq > lastSeq));
   const live = $derived(paragraphs(streaming));
+  // Two story beats in a row (the reader pressed 继续 without writing anything) get a small break
+  // between them, so it shows where one ends and the next begins.
+  const afterStory = (i: number) => i > 0 && shown[i - 1].author === 'ai';
 
   let draft = $state('');
   $effect(() => {
@@ -66,9 +69,9 @@
 {/snippet}
 
 <article class="prose">
-  {#each shown as beat (beat.id)}
+  {#each shown as beat, i (beat.id)}
     {@const chapter = startsAt.get(beat.seq)}
-    {#if chapter}{@render header(chapter)}{/if}
+    {#if chapter}{@render header(chapter)}{:else if beat.author === 'ai' && afterStory(i)}<hr class="gap" />{/if}
     {#if beat.id === editingId}
       <div class="editing" data-beat-id={beat.id}>
         <textarea id="beat-edit" bind:value={draft} use:autosize={draft} class:me={beat.author === 'user'}></textarea>
@@ -117,6 +120,7 @@
   {#each pending as c (c.id)}{@render header(c)}{/each}
 
   {#if generating && extendId === null}
+    {#if pending.length === 0 && afterStory(shown.length)}<hr class="gap" />{/if}
     {#each live as p, i}
       <p class="para">{p}{#if i === live.length - 1}<span class="caret"></span>{/if}</p>
     {:else}
@@ -176,6 +180,12 @@
   }
   .beat.selected {
     background: var(--highlight);
+  }
+  .gap {
+    width: 2.5em;
+    margin: 1.1em auto 1.3em;
+    border: 0;
+    border-top: 1px solid var(--line);
   }
   .para {
     margin: 0 0 0.6em;
