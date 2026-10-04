@@ -164,8 +164,10 @@ export class DeepSeek {
     }
     if (prefix) messages.push({ role: 'assistant', content: prefix, prefix: true });
     const temperature = params.samplers?.temperature ?? params.temperature;
+    // Continuing a beat (a prefix) never thinks: after thinking, about one answer in eight started
+    // the cut-off line over instead of finishing it (2026-10-04 tests), which doubled it in the beat.
     // Thinking mode ignores temperature and picks its own sampling.
-    const sampling = params.think
+    const sampling = params.think && !prefix
       ? { thinking: { type: 'enabled' }, reasoning_effort: 'high', max_tokens: (params.maxLength ?? 500) + THINKING_ROOM }
       : { thinking: { type: 'disabled' }, max_tokens: params.maxLength ?? 500, temperature: typeof temperature === 'number' ? temperature : 1 };
     return {
