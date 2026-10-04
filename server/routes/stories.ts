@@ -77,8 +77,9 @@ export async function storyRoutes(app: FastifyInstance) {
     if (!title) return reply.code(400).send({ error: '给故事起个名字' });
     const characterIds = (b.characterIds ?? []).map(Number).filter(Boolean).slice(0, 3);
     const pov: Pov = b.pov === 'first' || b.pov === 'third' ? b.pov : 'second';
-    const styleId = Number(b.styleId);
-    if (!styleId || !getStyle(styleId)) return reply.code(400).send({ error: '选一个文风' });
+    // A style is optional; without one the model writes in its own voice.
+    const styleId = Number(b.styleId) || 0;
+    if (styleId && !getStyle(styleId)) return reply.code(400).send({ error: '找不到这个文风' });
     const id = await createFromInput({
       title,
       background: b.background ?? '',
@@ -105,8 +106,9 @@ export async function storyRoutes(app: FastifyInstance) {
 
   app.patch<IdParams & { Body: StoryPatch }>('/api/stories/:id', (req, reply) => {
     const { styleId, ...patch } = req.body ?? {};
-    const writingStyle = styleId === undefined ? undefined : snapshotStyle(Number(styleId));
-    if (writingStyle === null) return reply.code(400).send({ error: '找不到这个文风' });
+    // styleId 0 takes the story's style away.
+    const writingStyle = styleId === undefined ? undefined : Number(styleId) ? snapshotStyle(Number(styleId)) : null;
+    if (writingStyle === null && Number(styleId)) return reply.code(400).send({ error: '找不到这个文风' });
     if (!repo.updateStory(Number(req.params.id), { ...patch, writingStyle })) return notFound(reply);
     return { ok: true };
   });

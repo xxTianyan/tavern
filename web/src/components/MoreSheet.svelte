@@ -44,7 +44,7 @@
   // ----- settings -----
   let title = $state('');
   let styles = $state<Style[]>([]);
-  // A style picked from the library to replace the story's copy; null keeps the copy.
+  // A style picked from the library to replace the story's copy; 0 drops it, null keeps the copy.
   let styleId = $state<number | null>(null);
   let pov = $state<Pov>('second');
   let note = $state('');
@@ -87,10 +87,12 @@
     run(async () => {
       const name = title.trim() || story.title;
       const picked = styles.find((s) => s.id === styleId);
-      await api.updateStory(story.id, { title: name, styleId: picked?.id, pov, authorNote: note });
+      await api.updateStory(story.id, { title: name, styleId: styleId === 0 ? 0 : picked?.id, pov, authorNote: note });
       const writingStyle = picked
         ? { name: picked.name, tone: picked.tone, sample: picked.sample, rules: picked.rules, pov: picked.pov }
-        : story.writingStyle;
+        : styleId === 0
+          ? null
+          : story.writingStyle;
       onsaved({ ...story, title: name, writingStyle, pov, authorNote: note.trim() });
     });
 
@@ -207,7 +209,7 @@
       <span>世界书</span><em>出现关键词时自动提醒 AI 的设定</em>
     </button>
     <button class="row" onclick={() => open('settings')}>
-      <span>故事设置</span><em>{story.writingStyle?.name ?? '未选文风'} · {povLabel[story.pov]}{story.authorNote ? ' · 有作者备注' : ''}</em>
+      <span>故事设置</span><em>{story.writingStyle?.name ?? '不用文风'} · {povLabel[story.pov]}{story.authorNote ? ' · 有作者备注' : ''}</em>
     </button>
     <button class="row" onclick={() => open('branches')}>
       <span>故事分支</span><em>{story.branchCount > 1 ? `${story.branchName} · 共 ${story.branchCount} 条` : '只有主线'}</em>
@@ -246,6 +248,9 @@
       ></textarea>
       <p class="label">文风</p>
       <div class="chips">
+        <button class="chip" class:on={styleId === null ? !story.writingStyle : styleId === 0} onclick={() => (styleId = 0)}
+          >不用文风</button
+        >
         {#each styles as s (s.id)}
           <button
             class="chip"
@@ -255,7 +260,7 @@
         {/each}
       </div>
       <p class="hint">
-        {story.writingStyle ? `现在用的是"${story.writingStyle.name}"选定时的样子。` : '这个故事还没有文风。'}在文风库里改过文风后，在这里重新点一下，就会用上新的版本。
+        {story.writingStyle ? `现在用的是"${story.writingStyle.name}"选定时的样子。` : '这个故事没有用文风，AI 用自己的写法。'}在文风库里改过文风后，在这里重新点一下，就会用上新的版本。
       </p>
       <p class="label">视角</p>
       <div class="chips">

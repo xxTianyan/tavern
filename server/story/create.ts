@@ -76,7 +76,7 @@ export async function createFromInput(input: NewStoryInput): Promise<number> {
   const base = {
     title: input.title.trim(),
     background: input.background.trim(),
-    writingStyle: snapshotStyle(input.styleId),
+    writingStyle: input.styleId ? snapshotStyle(input.styleId) : null,
     pov: input.pov,
     protagonistId: persona?.id ?? null,
     protagonist: protagonistText(input, persona),

@@ -79,6 +79,7 @@ export interface NewStoryInput {
   characterIds: number[];
   // Which of characterIds are there when the story opens; may be none. Missing: all of them.
   openingIds?: number[];
+  // 0: no style.
   styleId: number;
   pov: Pov;
   opening: string;
@@ -94,7 +95,7 @@ export interface StoryPatch {
   favorite?: boolean;
   archived?: boolean;
   tags?: string[];
-  // Copies this style from the library into the branch.
+  // Copies this style from the library into the branch; 0 takes the branch's style away.
   styleId?: number;
   pov?: Pov;
   authorNote?: string;

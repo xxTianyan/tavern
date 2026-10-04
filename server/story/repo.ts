@@ -245,7 +245,7 @@ export function createStory(seed: StorySeed): number {
 }
 
 // The route turns StoryPatch.styleId into the style's copy.
-export function updateStory(id: number, patch: Omit<StoryPatch, 'styleId'> & { writingStyle?: StyleFields }): boolean {
+export function updateStory(id: number, patch: Omit<StoryPatch, 'styleId'> & { writingStyle?: StyleFields | null }): boolean {
   const r = storyRow(id);
   if (!r) return false;
   transaction(() => {
@@ -259,7 +259,7 @@ export function updateStory(id: number, patch: Omit<StoryPatch, 'styleId'> & { w
     );
     // Writing settings can differ from branch to branch.
     db.prepare('UPDATE stories SET style_json = ?, pov = ?, author_note = ?, branch_name = ? WHERE id = ?').run(
-      patch.writingStyle === undefined ? r.style_json : JSON.stringify(patch.writingStyle),
+      patch.writingStyle === undefined ? r.style_json : patch.writingStyle ? JSON.stringify(patch.writingStyle) : '',
       patch.pov ?? r.pov,
       patch.authorNote === undefined ? r.author_note : patch.authorNote.trim(),
       patch.branchName?.trim() || r.branch_name,

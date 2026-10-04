@@ -84,7 +84,6 @@
 
   function check(step: number): string {
     if (step === 1 && !d.title.trim()) return '给故事起个名字';
-    if (step === 4 && !style) return '选一个文风';
     return '';
   }
 
@@ -257,8 +256,15 @@
         <button onclick={() => makeCharacter('character', 'generate')}>一句话生成</button>
       </div>
     {:else if d.step === 4}
-      <p class="lead">AI 会照着文风里的范文来写。写到一半也可以在故事设置里换。</p>
+      <p class="lead">AI 会照着文风里的范文来写。也可以不选，让 AI 自由发挥。写到一半可以在故事设置里换。</p>
       <div class="picks">
+        <button class="pick" class:on={d.styleId === null} onclick={() => (d.styleId = null)}>
+          <span class="who">
+            <b>不用文风</b>
+            <small>AI 用自己的写法</small>
+          </span>
+          <span class="ck" aria-hidden="true">{d.styleId === null ? '✓' : ''}</span>
+        </button>
         {#each styles as s (s.id)}
           {@const on = d.styleId === s.id}
           <button class="pick style" class:on onclick={() => pickStyle(s)}>
@@ -269,8 +275,6 @@
             </span>
             <span class="ck" aria-hidden="true">{on ? '✓' : ''}</span>
           </button>
-        {:else}
-          <p class="empty">文风库还是空的，先添加一个。</p>
         {/each}
       </div>
       <div class="ghosts">
@@ -321,7 +325,7 @@
         <dt>故事</dt><dd>{d.title}</dd>
         <dt>你</dt><dd>{persona?.name ?? (d.protagonist.trim() || '未设定')}</dd>
         <dt>出场</dt><dd>{castSummary}</dd>
-        <dt>文风</dt><dd>{style?.name ?? '未选'}</dd>
+        <dt>文风</dt><dd>{style?.name ?? '不用文风'}</dd>
         <dt>视角</dt><dd>{povs.find((p) => p.key === d.pov)?.label}</dd>
         <dt>开场</dt><dd>{d.opening.trim() || (greets ? `${chosen[0].name}的开场白` : '由 AI 安排')}</dd>
       </dl>
