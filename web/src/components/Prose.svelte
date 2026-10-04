@@ -13,6 +13,8 @@
     rewriteSeq = null,
     extendId = null,
     truncatedId = null,
+    checkingId = null,
+    revised = null,
     selectedId = null,
     editingId = null,
     onpress,
@@ -31,6 +33,9 @@
     extendId?: number | null;
     // A beat that stopped because it ran out of length.
     truncatedId?: number | null;
+    // 写完自检: the beat being checked, and the last one it corrected with what was wrong.
+    checkingId?: number | null;
+    revised?: { id: number; problems: string[] } | null;
     selectedId?: number | null;
     editingId?: number | null;
     onpress: (beat: Beat) => void;
@@ -53,6 +58,10 @@
   const afterStory = (i: number) => i > 0 && shown[i - 1].author === 'ai';
 
   let draft = $state('');
+  let showProblems = $state(false);
+  $effect(() => {
+    if (revised) showProblems = false;
+  });
   $effect(() => {
     const beat = beats.find((b) => b.id === editingId);
     if (beat) draft = beat.text;
@@ -102,6 +111,18 @@
           {#each paragraphs(beat.text) as p}
             <p class="para">{p}</p>
           {/each}
+        {/if}
+        {#if beat.id === checkingId}
+          <p class="note">正在对照前文检查……</p>
+        {:else if beat.id === revised?.id}
+          <button class="note" onclick={() => (showProblems = !showProblems)}>
+            已对照前文修正 {revised.problems.length} 处 · 原版在上一个版本{showProblems ? '' : ' · 看看改了什么'}
+          </button>
+          {#if showProblems}
+            <ul class="problems">
+              {#each revised.problems as p}<li>{p}</li>{/each}
+            </ul>
+          {/if}
         {/if}
         {#if beat.id === truncatedId && !generating}
           <button class="more" onclick={() => onextend(beat)}>这段好像没写完 · 接着写</button>
@@ -209,6 +230,23 @@
     font-family: var(--sans);
     font-size: 13px;
     color: var(--accent);
+  }
+  .note {
+    display: block;
+    margin: -0.2em 0 0.6em;
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--mute);
+    text-align: left;
+  }
+  .problems {
+    margin: -0.2em 0 0.8em;
+    padding-left: 1.2em;
+    font-family: var(--sans);
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--mute);
   }
   .versions {
     display: flex;

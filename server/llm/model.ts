@@ -15,7 +15,7 @@ async function use(params: CallParams): Promise<[Active, GenParams]> {
   const a = await requireActive();
   current = a;
   const { prose, ...rest } = params;
-  return [a, prose ? { ...rest, samplers: { ...proseSamplers(a), ...rest.samplers }, think: thinks(a) } : rest];
+  return [a, prose ? { ...rest, samplers: { ...proseSamplers(a), ...rest.samplers }, think: rest.think ?? thinks(a) } : rest];
 }
 
 // A failed call may mean the model was switched off; look again next time.

@@ -42,6 +42,9 @@
   let rewriteSeq = $state<number | null>(null);
   let extendId = $state<number | null>(null);
   let truncatedId = $state<number | null>(null);
+  // 写完自检: the beat being checked against the story so far, and the last one it corrected.
+  let checkingId = $state<number | null>(null);
+  let revised = $state<{ id: number; problems: string[] } | null>(null);
   let status = $state<ModelStatus | null>(null);
   let scroller: HTMLElement;
   // The stream being shown at reading pace; stopping shows the rest at once.
@@ -180,6 +183,7 @@
     generating = true;
     streaming = '';
     truncatedId = null;
+    revised = null;
     error = '';
     retry = null;
     input = '';
@@ -192,7 +196,9 @@
         else if (e.type === 'done' && e.beat) {
           story.beats.push(e.beat);
           truncatedId = e.truncated ? e.beat.id : null;
-        } else if (e.type === 'error') {
+        } else if (e.type === 'checking') checkingId = story.beats[story.beats.length - 1]?.id ?? null;
+        else if (e.type === 'checked') checked(e.beat, e.problems);
+        else if (e.type === 'error') {
           error = e.message;
           retry = () => write('');
         }
@@ -209,6 +215,7 @@
     } finally {
       pacer = null;
       generating = false;
+      checkingId = null;
       streaming = '';
     }
   }
@@ -243,6 +250,14 @@
     }
   }
 
+  // The check is over: a corrected beat replaces the draft (which stays as its previous version).
+  function checked(beat: Beat | null, problems: string[]) {
+    checkingId = null;
+    if (!beat) return;
+    replaceBeat(beat);
+    revised = { id: beat.id, problems };
+  }
+
   function replaceBeat(beat: Beat) {
     if (!story) return;
     story.beats = story.beats.map((b) => (b.id === beat.id ? beat : b));
@@ -261,6 +276,7 @@
     rewriteSeq = beat.seq;
     streaming = '';
     truncatedId = null;
+    revised = null;
     error = '';
     retry = null;
     try {
@@ -270,7 +286,9 @@
           cutAfter(e.removedAfter ?? beat.seq);
           replaceBeat(e.beat);
           truncatedId = e.truncated ? e.beat.id : null;
-        } else if (e.type === 'error') {
+        } else if (e.type === 'checking') checkingId = beat.id;
+        else if (e.type === 'checked') checked(e.beat, e.problems);
+        else if (e.type === 'error') {
           error = e.message;
           retry = () => regenerate(beat);
         }
@@ -284,6 +302,7 @@
     } finally {
       pacer = null;
       generating = false;
+      checkingId = null;
       rewriteSeq = null;
       streaming = '';
     }
@@ -295,6 +314,7 @@
     generating = true;
     extendId = beat.id;
     truncatedId = null;
+    revised = null;
     streaming = '';
     error = '';
     retry = null;
@@ -425,6 +445,8 @@
         {rewriteSeq}
         {extendId}
         {truncatedId}
+        {checkingId}
+        {revised}
         selectedId={selected?.id ?? null}
         {editingId}
         onpress={(b) => ((selected = b), (editingId = null))}

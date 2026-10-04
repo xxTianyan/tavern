@@ -74,6 +74,7 @@ export interface ModelFields {
   kind?: 'deepseek';
   apiKey?: string;
   thinking?: boolean;
+  selfCheck?: boolean;
   // The reader's prose samplers (shared/samplers.ts); an empty object goes back to the defaults.
   samplers?: Record<string, number>;
 }
@@ -91,6 +92,7 @@ export function addModel(f: ModelFields): ModelEntry {
         }
       : { id: randomUUID(), name: f.name?.trim() || '模型', url: cleanUrl(f.url ?? ''), thinking: f.thinking ?? false };
   if (f.samplers) entry.samplers = cleanSamplers(isCloud(entry), f.samplers);
+  if (f.selfCheck !== undefined) entry.selfCheck = f.selfCheck;
   saveModels([...listModels(), entry]);
   return entry;
 }
@@ -102,6 +104,7 @@ export function updateModel(id: string, patch: ModelFields): ModelEntry | null {
   if (patch.name !== undefined) entry.name = patch.name.trim() || entry.name;
   if (patch.url !== undefined) entry.url = cleanUrl(patch.url) || entry.url;
   if (patch.thinking !== undefined) entry.thinking = patch.thinking;
+  if (patch.selfCheck !== undefined) entry.selfCheck = patch.selfCheck;
   if (patch.samplers) entry.samplers = cleanSamplers(isCloud(entry), patch.samplers);
   if (entry.kind === 'deepseek') {
     delete entry.cloudModel;
@@ -237,6 +240,10 @@ export function proseSamplers(a: Active): Samplers {
 // thinking gave more purposeful plotting for about a second's wait. Background work never thinks:
 // on DeepSeek, 9B and 27B it was no more accurate and two to four times slower.
 export const thinks = (a: Active) => a.entry.thinking ?? isCloud(a.entry);
+
+// Whether each new beat is checked against the story so far (写完自检). DeepSeek does unless it
+// was turned off (a check costs it a few seconds); local ones don't unless it was turned on.
+export const selfChecks = (a: Active) => a.entry.selfCheck ?? isCloud(a.entry);
 
 export function promptBudget(a: Active): number {
   const fallback = isCloud(a.entry) ? CLOUD_PROMPT_BUDGET : DEFAULT_PROMPT_BUDGET;

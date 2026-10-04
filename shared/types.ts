@@ -123,6 +123,9 @@ export interface ModelEntry {
   apiKey?: string;
   // Whether story prose thinks first (先思考再写). Missing: yes for DeepSeek, no for local models.
   thinking?: boolean;
+  // 写完自检: each new beat is checked against the story so far and revised if it contradicts it.
+  // Missing: yes for DeepSeek, no for local models.
+  selfCheck?: boolean;
   // No longer used: entries saved when Pro could be picked. Always deepseek-flash now.
   cloudModel?: string;
   // The reader's prose samplers (shared/samplers.ts), and, not shown in the app, the prompt budget in tokens.
@@ -161,6 +164,9 @@ export type GenEvent =
   | { type: 'user'; beat: Beat }
   | { type: 'token'; text: string }
   | { type: 'done'; beat: Beat | null; stopped: boolean; removedAfter?: number; truncated?: boolean }
+  // 写完自检: checking the beat just saved, and what came of it (a revision is a new version).
+  | { type: 'checking' }
+  | { type: 'checked'; beat: Beat | null; problems: string[] }
   | { type: 'error'; message: string };
 
 // Events while writing a 替我写 suggestion.

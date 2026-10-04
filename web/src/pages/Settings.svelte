@@ -38,6 +38,7 @@
   // DeepSeek's fields; `cloud` says which kind of form is open.
   let cloud = $state(false);
   let thinking = $state(true);
+  let selfCheck = $state(true);
   let apiKey = $state('');
   let keySaved = $state(false);
   // 写作参数 of the model being edited, and its defaults (none for a model not saved yet).
@@ -59,6 +60,7 @@
     modelName = m?.name ?? (cloud ? 'DeepSeek' : '');
     modelUrl = m?.url ?? (cloud ? '' : 'http://127.0.0.1:5002');
     thinking = m?.thinking ?? cloud;
+    selfCheck = m?.selfCheck ?? cloud;
     defaults = m ? m.proseDefaults : null;
     params = m ? { ...m.proseDefaults, ...m.samplers } : {};
     offline = !!m && !m.online && !cloud;
@@ -72,8 +74,8 @@
     // Only what differs from the defaults is kept, so a default that changes later still applies.
     const samplers = Object.fromEntries(Object.entries(params).filter(([k, v]) => defaults && v !== defaults[k]));
     const fields: api.ModelFields = cloud
-      ? { name: modelName, kind: 'deepseek', thinking, apiKey, samplers }
-      : { name: modelName, url: modelUrl, thinking, samplers };
+      ? { name: modelName, kind: 'deepseek', thinking, selfCheck, apiKey, samplers }
+      : { name: modelName, url: modelUrl, thinking, selfCheck, samplers };
     task('正在保存……', async () => {
       if (id === 'new') await api.addModel(fields);
       else if (id) await api.updateModel(id, fields);
@@ -242,6 +244,11 @@
       <button type="button" class="chip" class:on={!thinking} onclick={() => (thinking = false)}>直接写</button>
     </div>
     <p class="lead">先思考再写：写每一段前先想好这段怎么写，核对前文，情节更有章法。</p>
+    <div class="chips">
+      <button type="button" class="chip" class:on={selfCheck} onclick={() => (selfCheck = true)}>写完自检</button>
+      <button type="button" class="chip" class:on={!selfCheck} onclick={() => (selfCheck = false)}>不检查</button>
+    </div>
+    <p class="lead">写完自检：每段写完后对照前文检查，发现前后矛盾就改一遍，原版留作上一个版本。</p>
     {#if defaults}
       {@const idle = cloud && thinking}
       <div class="params-head">
@@ -299,9 +306,9 @@
               <button class="model" onclick={() => editModel(m)}>
                 <span><i class="dot" class:on={m.online}></i>{m.name}</span>
                 {#if m.kind === 'deepseek'}
-                  <small>{m.online ? `可以使用 · ${m.thinking === false ? '直接写' : '先思考再写'}` : (m.error ?? '连不上')}{m.balance ? ` · 余额 ${m.balance}` : ''}</small>
+                  <small>{m.online ? `可以使用 · ${m.thinking === false ? '直接写' : '先思考再写'}${m.selfCheck === false ? '' : ' · 写完自检'}` : (m.error ?? '连不上')}{m.balance ? ` · 余额 ${m.balance}` : ''}</small>
                 {:else}
-                  <small>{m.online ? `运行中 · ${m.thinking ? '先思考再写 · ' : ''}${m.model}` : `没有运行 · ${m.url}`}</small>
+                  <small>{m.online ? `运行中 · ${m.thinking ? '先思考再写 · ' : ''}${m.selfCheck ? '写完自检 · ' : ''}${m.model}` : `没有运行 · ${m.url}`}</small>
                 {/if}
               </button>
               {#if m.preferred}<em>使用中</em>{:else}<button class="link" disabled={!!busy} onclick={() => prefer(m.id)}>使用这个</button>{/if}

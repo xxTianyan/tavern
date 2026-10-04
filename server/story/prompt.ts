@@ -166,6 +166,8 @@ export interface PromptOptions {
   // Write the protagonist's next move for the reader (SillyTavern's Impersonate), optionally
   // following the reader's hint. Not set: write the story.
   impersonate?: { hint: string };
+  // 写完自检 found problems in this draft of the beat being rewritten: fix just those.
+  revise?: { draft: string; problems: string[] };
   // The model thinks before writing (DeepSeek): the rules ask it to check the story so far first.
   think?: boolean;
   // Token budget for the prompt; defaults to PROMPT_BUDGET.
@@ -173,6 +175,17 @@ export interface PromptOptions {
   // Drop the oldest history this many beats at a time, so the prompt's start stays the same for a
   // while and a cloud model's prompt cache keeps hitting (server/llm/models.ts historyStep).
   step?: number;
+}
+
+// 写完自检 (server/story/check.ts): the request that turns a draft into a revision, appended to the
+// reader's last turn.
+export function reviseRequest(draft: string, problems: string[]): string {
+  return `（这一段已经写了初稿，检查发现它和前文有出入。
+【初稿】
+${draft}
+【问题】
+${problems.map((p) => `- ${p}`).join('\n')}
+请改写这一段：只改掉上面的问题，其他句子尽量保持原样，长度和初稿差不多。只输出改好的正文。）`;
 }
 
 // Asks for the reader's next move instead of the story's next beat.
@@ -287,6 +300,7 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
     else turns.push({ role: 'user', content: ask });
   } else if (turns[turns.length - 1].role === 'assistant') turns.push({ role: 'user', content: CONTINUE });
   if (opts.extend) turns[turns.length - 1].content += `\n\n${EXTEND}`;
+  if (opts.revise) turns[turns.length - 1].content += `\n\n${reviseRequest(opts.revise.draft, opts.revise.problems)}`;
 
   // The note goes right before the last turn.
   const note = noteFor(omitted);

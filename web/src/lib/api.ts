@@ -70,6 +70,7 @@ export interface ModelFields {
   kind?: 'deepseek';
   apiKey?: string;
   thinking?: boolean;
+  selfCheck?: boolean;
   samplers?: Record<string, number>;
 }
 export const addModel = (f: ModelFields) => json('/api/models', send('POST', f));

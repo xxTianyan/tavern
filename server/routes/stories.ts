@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { kobold } from '../llm/model.ts';
-import { historyStep, promptBudget, thinks, type Active } from '../llm/models.ts';
+import { historyStep, promptBudget, selfChecks, thinks, type Active } from '../llm/models.ts';
 import { withGpu } from '../llm/gpu.ts';
 import { STOP } from '../llm/qwen.ts';
 import { CHINESE_TEXT } from '../llm/grammar.ts';
@@ -13,6 +13,7 @@ import * as memory from '../memory/repo.ts';
 import { memoryStatus, scheduleMemory } from '../memory/worker.ts';
 import { createFromInput } from '../story/create.ts';
 import { echoFilter } from '../story/echo.ts';
+import { findProblems, usableRevision } from '../story/check.ts';
 import { getStyle, snapshotStyle } from '../styles/repo.ts';
 import type { Beat, GenEvent, ImpersonateEvent, NewStoryInput, Pov, StoryPatch, StoryState } from '../../shared/types.ts';
 
@@ -173,35 +174,79 @@ export async function storyRoutes(app: FastifyInstance) {
 
     // Saves what was written. A rewrite replaces the beat (as a new version) and drops what followed it;
     // a continuation is saved as a new version of the beat with the new text appended.
-    const save = (text: string, stopped: boolean, truncated: boolean) => {
+    const save = (text: string, stopped: boolean, truncated: boolean): Beat | null => {
       const clean = tidy(text);
-      if (!clean) return send({ type: 'done', beat: null, stopped });
+      if (!clean) {
+        send({ type: 'done', beat: null, stopped });
+        return null;
+      }
       if (opts.extend) {
         const beat = repo.addVersion(storyId, opts.extend.id, tidy(opts.extend.text + text));
-        return send({ type: 'done', beat, stopped, truncated });
+        send({ type: 'done', beat, stopped, truncated });
+        return beat;
       }
       const target = opts.rewrite;
-      if (!target) return send({ type: 'done', beat: repo.addBeat(storyId, 'ai', clean), stopped, truncated });
+      if (!target) {
+        const beat = repo.addBeat(storyId, 'ai', clean);
+        send({ type: 'done', beat, stopped, truncated });
+        return beat;
+      }
       repo.deleteAfter(storyId, target.seq);
-      send({ type: 'done', beat: repo.addVersion(storyId, target.id, clean), stopped, truncated, removedAfter: target.seq });
+      const beat = repo.addVersion(storyId, target.id, clean);
+      send({ type: 'done', beat, stopped, truncated, removedAfter: target.seq });
+      return beat;
+    };
+
+    // 写完自检 (server/story/check.ts): the beat is read against the story so far; if it contradicts
+    // it, a revision fixing just that becomes its new version. Continuations aren't checked.
+    const check = async (beat: Beat) => {
+      send({ type: 'checking' });
+      const fixed = await withGpu(async () => {
+        const story = repo.getStory(storyId);
+        if (job.stopped || !story) return null;
+        const problems = await findProblems(story, beat, memory.latestState(storyId, beat.seq)?.state ?? null);
+        if (job.stopped || problems.length === 0) return { beat: null, problems };
+        // Cut off by the length limit, a revision ends at its last full sentence, like a beat.
+        const revised = tidy(
+          trimIncomplete(await kobold.generate(
+            (a) =>
+              promptFor(storyId, {
+                beforeSeq: beat.seq,
+                revise: { draft: beat.text, problems },
+                budget: promptBudget(a),
+                step: historyStep(a),
+              }),
+            { maxLength: MAX_BEAT_TOKENS, prose: true, think: false, grammar: CHINESE_TEXT, stop: STOP },
+          )),
+        );
+        // The reader may have moved on (stopped, or changed the beat) in the meantime.
+        const now = repo.getBeat(storyId, beat.id);
+        if (job.stopped || !now || now.text !== beat.text || !usableRevision(beat.text, revised)) return { beat: null, problems };
+        return { beat: repo.addVersion(storyId, beat.id, revised), problems };
+      });
+      send({ type: 'checked', beat: fixed?.beat ?? null, problems: fixed?.problems ?? [] });
     };
 
     let text = '';
     let truncated = false;
+    // Whether the model in use checks each beat (set when the prompt is built).
+    let checking = false;
     try {
       const input = opts.input?.trim();
       if (input) send({ type: 'user', beat: repo.addBeat(storyId, 'user', input) });
 
       await withGpu(async () => {
         if (job.stopped) return;
-        const prompt = (a: Active) =>
-          promptFor(storyId, {
+        const prompt = (a: Active) => {
+          checking = !opts.extend && selfChecks(a);
+          return promptFor(storyId, {
             beforeSeq: opts.rewrite?.seq,
             extend: opts.extend,
             think: thinks(a) && !opts.extend,
             budget: promptBudget(a),
             step: historyStep(a),
           });
+        };
         // The reader's input this beat answers, which the beat should not open by repeating.
         const before = opts.rewrite && repo.getStory(storyId)!.beats.filter((b) => b.seq < opts.rewrite!.seq).at(-1);
         const echo = echoFilter(opts.extend ? undefined : input || (before && before.author === 'user' ? before.text : undefined));
@@ -227,7 +272,9 @@ export async function storyRoutes(app: FastifyInstance) {
       // Like SillyTavern's "trim incomplete sentences": a beat cut off by the length limit ends at
       // its last full sentence.
       if (truncated) text = trimIncomplete(text);
-      save(text, job.stopped, truncated && !job.stopped);
+      const saved = save(text, job.stopped, truncated && !job.stopped);
+      // A failed check leaves the beat as written; it must not fall through to saving it again below.
+      if (saved && checking && !job.stopped) await check(saved).catch(() => send({ type: 'checked', beat: null, problems: [] }));
     } catch (err) {
       // Keep whatever was written before the failure.
       if (tidy(text)) save(text, true, false);
