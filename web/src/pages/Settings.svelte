@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { BackupInfo, ModelInfo } from '../../../shared/types.ts';
+  import { samplerParams } from '../../../shared/samplers.ts';
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
   import { saveFromUrl } from '../lib/files.ts';
@@ -39,6 +40,10 @@
   let thinking = $state(true);
   let apiKey = $state('');
   let keySaved = $state(false);
+  // 写作参数 of the model being edited, and its defaults (none for a model not saved yet).
+  let params = $state<Record<string, number>>({});
+  let defaults = $state<Record<string, number> | null>(null);
+  let offline = $state(false);
   async function loadModels() {
     models = null;
     try {
@@ -53,7 +58,10 @@
     cloud = m ? m.kind === 'deepseek' : asCloud;
     modelName = m?.name ?? (cloud ? 'DeepSeek' : '');
     modelUrl = m?.url ?? (cloud ? '' : 'http://127.0.0.1:5002');
-    thinking = m?.thinking ?? true;
+    thinking = m?.thinking ?? cloud;
+    defaults = m ? m.proseDefaults : null;
+    params = m ? { ...m.proseDefaults, ...m.samplers } : {};
+    offline = !!m && !m.online && !cloud;
     apiKey = '';
     keySaved = !!m?.hasKey;
     error = done = '';
@@ -61,9 +69,11 @@
   function saveModel(e: SubmitEvent) {
     e.preventDefault();
     const id = editing;
+    // Only what differs from the defaults is kept, so a default that changes later still applies.
+    const samplers = Object.fromEntries(Object.entries(params).filter(([k, v]) => defaults && v !== defaults[k]));
     const fields: api.ModelFields = cloud
-      ? { name: modelName, kind: 'deepseek', thinking, apiKey }
-      : { name: modelName, url: modelUrl };
+      ? { name: modelName, kind: 'deepseek', thinking, apiKey, samplers }
+      : { name: modelName, url: modelUrl, thinking, samplers };
     task('正在保存……', async () => {
       if (id === 'new') await api.addModel(fields);
       else if (id) await api.updateModel(id, fields);
@@ -213,11 +223,6 @@
   <form class="password" onsubmit={saveModel}>
     {#if cloud}
       <input id="model-name" placeholder="名字" bind:value={modelName} />
-      <div class="chips">
-        <button type="button" class="chip" class:on={thinking} onclick={() => (thinking = true)}>先思考再写</button>
-        <button type="button" class="chip" class:on={!thinking} onclick={() => (thinking = false)}>直接写</button>
-      </div>
-      <p class="lead">先思考再写：写每一段前先想好这段怎么写，情节更有章法，多等一两秒。</p>
       <input
         id="model-key"
         type="password"
@@ -231,6 +236,32 @@
     {:else}
       <input id="model-name" placeholder="名字，比如：27B 精写" bind:value={modelName} />
       <input id="model-url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="地址，比如：http://127.0.0.1:5002" bind:value={modelUrl} />
+    {/if}
+    <div class="chips">
+      <button type="button" class="chip" class:on={thinking} onclick={() => (thinking = true)}>先思考再写</button>
+      <button type="button" class="chip" class:on={!thinking} onclick={() => (thinking = false)}>直接写</button>
+    </div>
+    <p class="lead">先思考再写：写每一段前先想好这段怎么写，核对前文，情节更有章法。</p>
+    {#if defaults}
+      {@const idle = cloud && thinking}
+      <div class="params-head">
+        <h3>写作参数</h3>
+        <button type="button" class="link" onclick={() => (params = { ...defaults })}>恢复默认</button>
+      </div>
+      {#if idle}
+        <p class="lead">先思考再写时，DeepSeek 用自己的参数，下面的设置不生效。</p>
+      {:else if offline}
+        <p class="lead">模型没在运行，看不出大小，默认值按小模型显示。</p>
+      {/if}
+      <div class="params" class:idle>
+        {#each samplerParams(cloud) as p (p.key)}
+          <label class="param">
+            <span class="param-name">{p.name}<b>{params[p.key]?.toFixed(2)}</b></span>
+            <input type="range" min={p.min} max={p.max} step={p.step} disabled={idle} bind:value={params[p.key]} />
+            <small>{p.hint}</small>
+          </label>
+        {/each}
+      </div>
     {/if}
     <div class="buttons">
       {#if removable}<button type="button" class="danger" disabled={!!busy} onclick={() => removeModel(removable)}>删除</button>{/if}
@@ -270,7 +301,7 @@
                 {#if m.kind === 'deepseek'}
                   <small>{m.online ? `可以使用 · ${m.thinking === false ? '直接写' : '先思考再写'}` : (m.error ?? '连不上')}{m.balance ? ` · 余额 ${m.balance}` : ''}</small>
                 {:else}
-                  <small>{m.online ? `运行中 · ${m.model}` : `没有运行 · ${m.url}`}</small>
+                  <small>{m.online ? `运行中 · ${m.thinking ? '先思考再写 · ' : ''}${m.model}` : `没有运行 · ${m.url}`}</small>
                 {/if}
               </button>
               {#if m.preferred}<em>使用中</em>{:else}<button class="link" disabled={!!busy} onclick={() => prefer(m.id)}>使用这个</button>{/if}
@@ -518,7 +549,7 @@
     gap: 8px;
     margin-top: 6px;
   }
-  .password input {
+  .password input:not([type='range']) {
     width: 100%;
     font: 16px var(--sans);
     color: var(--ink);
@@ -530,6 +561,50 @@
     -webkit-appearance: none;
   }
   .password ::placeholder {
+    color: var(--mute);
+  }
+  .params-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-top: 10px;
+  }
+  h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: normal;
+    color: var(--ink);
+  }
+  .params {
+    display: grid;
+    gap: 14px;
+    margin: 4px 0 6px;
+  }
+  .params.idle {
+    opacity: 0.45;
+  }
+  .param {
+    display: grid;
+    gap: 4px;
+  }
+  .param-name {
+    display: flex;
+    justify-content: space-between;
+    font-size: 14px;
+  }
+  .param-name b {
+    font-weight: normal;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+  }
+  .param input[type='range'] {
+    width: 100%;
+    margin: 2px 0;
+    accent-color: var(--accent);
+  }
+  .param small {
+    font-size: 12px;
+    line-height: 1.6;
     color: var(--mute);
   }
   .buttons .primary {

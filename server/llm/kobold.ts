@@ -13,7 +13,7 @@ export interface GenParams {
   grammar?: string;
   // Background work uses its own key so stopping the story never cancels it.
   background?: boolean;
-  // DeepSeek only: think before answering (story prose, when the entry has it on). KoboldCpp ignores it.
+  // Think before answering (story prose, when the model's entry has 先思考再写 on).
   think?: boolean;
 }
 
@@ -44,11 +44,20 @@ export const PROSE_SAMPLERS: Samplers = {
   dry_sequence_breakers: ['\n', '：', '“', '”', '「', '」'],
 };
 
+// Room for the thoughts when a local model thinks before writing; the prompt budget leaves it free.
+export const THINK_TOKENS = 1024;
+// Qwen's advice for its thinking: cooler and plainer than the prose samplers.
+const THINK_SAMPLING = { temperature: 0.6, topP: 0.95, repPen: 1 };
+// The empty think block the Qwen template puts before every answer (server/llm/qwen.ts).
+const NO_THINKING = '<think>\n\n</think>\n\n';
+
 const GENKEY = 'tavern';
 const BACKGROUND_KEY = 'tavern-bg';
 
 export class Kobold {
   baseUrl: string;
+  // Counts stops, so thinking that was stopped doesn't go on to the answer.
+  private stops = 0;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
@@ -81,7 +90,30 @@ export class Kobold {
     });
   }
 
+  // With `think`, the empty think block is opened and the model's thoughts written into it first,
+  // without the grammar or prose samplers; the answer then follows them as usual. Continuing a beat
+  // (text after the block) never thinks. Null when stopped while thinking.
+  private async thinkFirst(prompt: string, params: GenParams): Promise<string | null> {
+    const at = prompt.lastIndexOf(NO_THINKING);
+    if (!params.think || at < 0 || at + NO_THINKING.length < prompt.length) return prompt;
+    const open = `${prompt.slice(0, at)}<think>\n`;
+    const stops = this.stops;
+    const thoughts = await this.complete(open, {
+      ...THINK_SAMPLING,
+      maxLength: THINK_TOKENS,
+      stop: ['</think>', ...(params.stop ?? [])],
+      background: params.background,
+    });
+    if (this.stops !== stops) return null;
+    return `${open}${thoughts.replace(/<\/think>[\s\S]*$/, '').trim()}\n</think>\n\n`;
+  }
+
   async generate(prompt: string, params: GenParams = {}): Promise<string> {
+    const ready = await this.thinkFirst(prompt, params);
+    return ready === null ? '' : this.complete(ready, params);
+  }
+
+  private async complete(prompt: string, params: GenParams): Promise<string> {
     const res = await fetch(`${this.baseUrl}/api/v1/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -95,10 +127,12 @@ export class Kobold {
   }
 
   async *stream(prompt: string, params: GenParams = {}): AsyncGenerator<StreamChunk> {
+    const ready = await this.thinkFirst(prompt, params);
+    if (ready === null) return;
     const res = await fetch(`${this.baseUrl}/api/extra/generate/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: this.body(prompt, params),
+      body: this.body(ready, params),
     });
     if (!res.ok || !res.body) throw new Error(`模型服务返回 ${res.status}`);
 
@@ -120,6 +154,7 @@ export class Kobold {
   }
 
   async abort(): Promise<void> {
+    this.stops++;
     await fetch(`${this.baseUrl}/api/extra/abort`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

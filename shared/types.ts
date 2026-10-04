@@ -119,12 +119,13 @@ export interface ModelEntry {
   url: string;
   // Missing for KoboldCpp.
   kind?: 'deepseek';
-  // DeepSeek only: the API key, and whether story prose thinks first (missing means yes).
+  // DeepSeek only: the API key.
   apiKey?: string;
+  // Whether story prose thinks first (先思考再写). Missing: yes for DeepSeek, no for local models.
   thinking?: boolean;
   // No longer used: entries saved when Pro could be picked. Always deepseek-flash now.
   cloudModel?: string;
-  // Not shown in the app: per-model overrides of the prose samplers and the prompt budget in tokens.
+  // The reader's prose samplers (shared/samplers.ts), and, not shown in the app, the prompt budget in tokens.
   samplers?: Record<string, number | string[]>;
   promptBudget?: number;
 }
@@ -141,6 +142,8 @@ export interface ModelInfo extends Omit<ModelEntry, 'apiKey'> {
   // DeepSeek: account balance, and why it can't be used right now.
   balance?: string;
   error?: string;
+  // The prose samplers without the reader's settings, for 设置's "恢复默认".
+  proseDefaults: Record<string, number>;
 }
 
 // The model in use right now.

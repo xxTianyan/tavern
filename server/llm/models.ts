@@ -7,9 +7,10 @@
 import { randomUUID } from 'node:crypto';
 import { getSetting, setSetting } from '../story/repo.ts';
 import { loadConfig } from '../config.ts';
-import { Kobold, PROSE_SAMPLERS, type Samplers } from './kobold.ts';
+import { Kobold, PROSE_SAMPLERS, THINK_TOKENS, type Samplers } from './kobold.ts';
 import { DeepSeek, DEEPSEEK_URL } from './deepseek.ts';
 import type { ModelEntry, ModelInfo } from '../../shared/types.ts';
+import { cleanSamplers, samplerParams } from '../../shared/samplers.ts';
 
 export const config = loadConfig();
 
@@ -73,6 +74,8 @@ export interface ModelFields {
   kind?: 'deepseek';
   apiKey?: string;
   thinking?: boolean;
+  // The reader's prose samplers (shared/samplers.ts); an empty object goes back to the defaults.
+  samplers?: Record<string, number>;
 }
 
 export function addModel(f: ModelFields): ModelEntry {
@@ -86,7 +89,8 @@ export function addModel(f: ModelFields): ModelEntry {
           apiKey: f.apiKey?.trim() ?? '',
           thinking: f.thinking ?? true,
         }
-      : { id: randomUUID(), name: f.name?.trim() || '模型', url: cleanUrl(f.url ?? '') };
+      : { id: randomUUID(), name: f.name?.trim() || '模型', url: cleanUrl(f.url ?? ''), thinking: f.thinking ?? false };
+  if (f.samplers) entry.samplers = cleanSamplers(isCloud(entry), f.samplers);
   saveModels([...listModels(), entry]);
   return entry;
 }
@@ -97,9 +101,10 @@ export function updateModel(id: string, patch: ModelFields): ModelEntry | null {
   if (!entry) return null;
   if (patch.name !== undefined) entry.name = patch.name.trim() || entry.name;
   if (patch.url !== undefined) entry.url = cleanUrl(patch.url) || entry.url;
+  if (patch.thinking !== undefined) entry.thinking = patch.thinking;
+  if (patch.samplers) entry.samplers = cleanSamplers(isCloud(entry), patch.samplers);
   if (entry.kind === 'deepseek') {
     delete entry.cloudModel;
-    if (patch.thinking !== undefined) entry.thinking = patch.thinking;
     // An empty key field means "keep the one saved".
     if (patch.apiKey?.trim()) entry.apiKey = patch.apiKey.trim();
   }
@@ -152,7 +157,14 @@ function probe(entry: ModelEntry, preferred: string | null): Promise<ModelInfo> 
     .status()
     .then((s): ModelInfo => {
       const { apiKey, ...shown } = entry;
-      const info: ModelInfo = { ...shown, preferred: entry.id === preferred, online: s.ok, model: s.model, maxContext: s.maxContext };
+      const info: ModelInfo = {
+        ...shown,
+        preferred: entry.id === preferred,
+        online: s.ok,
+        model: s.model,
+        maxContext: s.maxContext,
+        proseDefaults: proseDefaults(entry, s.model ?? ''),
+      };
       if (isCloud(entry)) Object.assign(info, { hasKey: !!apiKey, balance: 'balance' in s ? s.balance : undefined, error: s.error });
       return info;
     });
@@ -202,20 +214,35 @@ export function sizeB(model: string): number | null {
   return m ? Number(m[1]) : null;
 }
 
-export function proseSamplers(a: Active): Samplers {
-  if (isCloud(a.entry)) return { ...CLOUD_PROSE_SAMPLERS, ...a.entry.samplers };
-  const large = (sizeB(a.model) ?? 0) >= LARGE_MODEL_B;
-  return { ...PROSE_SAMPLERS, ...(large ? LARGE_MODEL_SAMPLERS : {}), ...config.samplers, ...a.entry.samplers };
+// The prose samplers before the reader's own settings: a local model's size decides its temperature
+// (unknown while it isn't running), and config.json can override.
+function baseSamplers(entry: ModelEntry, model: string): Samplers {
+  if (isCloud(entry)) return CLOUD_PROSE_SAMPLERS;
+  const large = (sizeB(model) ?? 0) >= LARGE_MODEL_B;
+  return { ...PROSE_SAMPLERS, ...(large ? LARGE_MODEL_SAMPLERS : {}), ...config.samplers };
 }
 
-// Whether story prose on this model thinks first: DeepSeek entries do unless it was turned off.
-// In the 2026-10-04 tests thinking gave the same coherent prose with more purposeful plotting, for
-// about a second's wait and a few hundred tokens a beat. Background work never thinks.
-export const thinks = (a: Active) => isCloud(a.entry) && a.entry.thinking !== false;
+// The values 设置 shows for "恢复默认".
+function proseDefaults(entry: ModelEntry, model: string): Record<string, number> {
+  const base = baseSamplers(entry, model);
+  return Object.fromEntries(samplerParams(isCloud(entry)).map((p) => [p.key, base[p.key] as number]));
+}
+
+export function proseSamplers(a: Active): Samplers {
+  return { ...baseSamplers(a.entry, a.model), ...a.entry.samplers };
+}
+
+// Whether story prose on this model thinks first (设置's 先思考再写). DeepSeek entries do unless it
+// was turned off; local ones don't unless it was turned on. In the 2026-10-04 tests DeepSeek's
+// thinking gave more purposeful plotting for about a second's wait. Background work never thinks:
+// on DeepSeek, 9B and 27B it was no more accurate and two to four times slower.
+export const thinks = (a: Active) => a.entry.thinking ?? isCloud(a.entry);
 
 export function promptBudget(a: Active): number {
   const fallback = isCloud(a.entry) ? CLOUD_PROMPT_BUDGET : DEFAULT_PROMPT_BUDGET;
-  return Math.min(a.entry.promptBudget ?? fallback, a.maxContext - REPLY_ROOM);
+  // A thinking local model writes its thoughts into the same context.
+  const thinking = !isCloud(a.entry) && thinks(a) ? THINK_TOKENS : 0;
+  return Math.min(a.entry.promptBudget ?? fallback, a.maxContext - REPLY_ROOM - thinking);
 }
 
 // How many beats at a time the oldest history is dropped in (see buildPrompt). Local models drop one
