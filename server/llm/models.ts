@@ -62,6 +62,10 @@ export function setPreferred(id: string): void {
   forget();
 }
 
+// 附加提示词 is pasted text; capped so a whole preset can't swamp a local model's context.
+const EXTRA_PROMPT_CHARS = 4000;
+const cleanExtra = (text: string) => text.trim().slice(0, EXTRA_PROMPT_CHARS);
+
 const cleanUrl = (url: string) => {
   let u = url.trim().replace(/\/+$/, '');
   if (u && !/^https?:\/\//i.test(u)) u = `http://${u}`;
@@ -75,6 +79,7 @@ export interface ModelFields {
   apiKey?: string;
   thinking?: boolean;
   selfCheck?: boolean;
+  extraPrompt?: string;
   // The reader's prose samplers (shared/samplers.ts); an empty object goes back to the defaults.
   samplers?: Record<string, number>;
 }
@@ -93,6 +98,7 @@ export function addModel(f: ModelFields): ModelEntry {
       : { id: randomUUID(), name: f.name?.trim() || '模型', url: cleanUrl(f.url ?? ''), thinking: f.thinking ?? false };
   if (f.samplers) entry.samplers = cleanSamplers(isCloud(entry), f.samplers);
   if (f.selfCheck !== undefined) entry.selfCheck = f.selfCheck;
+  if (f.extraPrompt?.trim()) entry.extraPrompt = cleanExtra(f.extraPrompt);
   saveModels([...listModels(), entry]);
   return entry;
 }
@@ -105,6 +111,7 @@ export function updateModel(id: string, patch: ModelFields): ModelEntry | null {
   if (patch.url !== undefined) entry.url = cleanUrl(patch.url) || entry.url;
   if (patch.thinking !== undefined) entry.thinking = patch.thinking;
   if (patch.selfCheck !== undefined) entry.selfCheck = patch.selfCheck;
+  if (patch.extraPrompt !== undefined) entry.extraPrompt = cleanExtra(patch.extraPrompt);
   if (patch.samplers) entry.samplers = cleanSamplers(isCloud(entry), patch.samplers);
   if (entry.kind === 'deepseek') {
     delete entry.cloudModel;

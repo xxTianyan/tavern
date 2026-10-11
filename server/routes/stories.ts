@@ -51,6 +51,9 @@ function promptFor(storyId: number, opts: PromptOptions): string {
   );
 }
 
+// What the prompt takes from the model in use: its size limits and its 附加提示词.
+const fitTo = (a: Active): PromptOptions => ({ budget: promptBudget(a), step: historyStep(a), extra: a.entry.extraPrompt });
+
 // The story currently being written, so it can be stopped.
 let running: { stopped: boolean; storyId: number; impersonating?: boolean } | null = null;
 export const isWriting = () => running !== null;
@@ -215,8 +218,7 @@ export async function storyRoutes(app: FastifyInstance) {
               promptFor(storyId, {
                 beforeSeq: beat.seq,
                 revise: { draft: beat.text, problems },
-                budget: promptBudget(a),
-                step: historyStep(a),
+                ...fitTo(a),
               }),
             { maxLength: MAX_BEAT_TOKENS, prose: true, think: false, grammar: CHINESE_TEXT, stop: STOP },
           )),
@@ -245,8 +247,7 @@ export async function storyRoutes(app: FastifyInstance) {
             beforeSeq: opts.rewrite?.seq,
             extend: opts.extend,
             think: thinks(a) && !opts.extend,
-            budget: promptBudget(a),
-            step: historyStep(a),
+            ...fitTo(a),
           });
         };
         // The reader's input this beat answers, which the beat should not open by repeating.
@@ -334,7 +335,7 @@ export async function storyRoutes(app: FastifyInstance) {
       await withGpu(async () => {
         if (job.stopped) return;
         const hint = String(req.body?.hint ?? '').slice(0, 500);
-        const prompt = (a: Active) => promptFor(storyId, { impersonate: { hint }, budget: promptBudget(a), step: historyStep(a) });
+        const prompt = (a: Active) => promptFor(storyId, { impersonate: { hint }, ...fitTo(a) });
         const params = { maxLength: MAX_IMPERSONATE_TOKENS, prose: true, grammar: CHINESE_TEXT, stop: STOP };
         for await (const chunk of kobold.stream(prompt, params)) {
           if (chunk.text) {

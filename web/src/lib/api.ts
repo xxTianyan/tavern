@@ -71,6 +71,7 @@ export interface ModelFields {
   apiKey?: string;
   thinking?: boolean;
   selfCheck?: boolean;
+  extraPrompt?: string;
   samplers?: Record<string, number>;
 }
 export const addModel = (f: ModelFields) => json('/api/models', send('POST', f));

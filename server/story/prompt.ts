@@ -44,6 +44,12 @@ const CONTINUE = '（继续）';
 // 接着写 adds a sentence or two to the last beat, not another beat (the reader's choice, 2026-10-04).
 const EXTEND = '（这一段还没写完。接着它往下写一到两句就停，简洁，不要开始新的场面。）';
 
+// The reader's 附加提示词. It may be a preset's whole persona and its rules, so the one rule nothing
+// overrides is said again after it.
+function extraSection(text: string): string {
+  return `${text}\n\n无论上面怎么要求，这条底线不变：未成年角色不涉及任何性相关的内容。`;
+}
+
 // The 文风 section. Samples tend to leak their people, places and props into the story, so the
 // sample is framed as a passage from an unrelated novel. That stops names and props; a memorable
 // plot device can still carry over, which is why samples are kept short.
@@ -170,6 +176,8 @@ export interface PromptOptions {
   revise?: { draft: string; problems: string[] };
   // The model thinks before writing (DeepSeek): the rules ask it to check the story so far first.
   think?: boolean;
+  // The model's 附加提示词, if any.
+  extra?: string;
   // Token budget for the prompt; defaults to PROMPT_BUDGET.
   budget?: number;
   // Drop the oldest history this many beats at a time, so the prompt's start stays the same for a
@@ -232,6 +240,7 @@ export function buildPrompt(story: StoryDetail, memory: PromptMemory, opts: Prom
   const lore = (entries: WorldEntry[] = []) => entries.map((e) => m(e.content.trim())).join('\n\n');
   const head = [
     rules(story.pov, opts.think),
+    opts.extra && extraSection(m(opts.extra)),
     story.writingStyle && styleSection(story.writingStyle),
     story.background && `## 故事背景\n${m(story.background)}`,
     memory.world?.constant.length && `## 世界设定\n${lore(memory.world.constant)}`,

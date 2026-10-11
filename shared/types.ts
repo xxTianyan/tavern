@@ -127,6 +127,9 @@ export interface ModelEntry {
   // 写完自检: each new beat is checked against the story so far and revised if it contradicts it.
   // Missing: yes for DeepSeek, no for local models.
   selfCheck?: boolean;
+  // 附加提示词: the reader's own instructions for this model (say, rules taken from a SillyTavern preset),
+  // added after the writing rules for prose, 替我写 and revisions.
+  extraPrompt?: string;
   // No longer used: entries saved when Pro could be picked. Always deepseek-flash now.
   cloudModel?: string;
   // The reader's prose samplers (shared/samplers.ts), and, not shown in the app, the prompt budget in tokens.

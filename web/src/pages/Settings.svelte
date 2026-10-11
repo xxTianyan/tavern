@@ -7,6 +7,7 @@
   import { saveFromUrl } from '../lib/files.ts';
   import { getTheme, setTheme, type Theme } from '../lib/theme.ts';
   import { getSpeed, setSpeed, type Speed } from '../lib/pace.ts';
+  import { autosize } from '../lib/autosize.ts';
   import TabBar from '../components/TabBar.svelte';
 
   let backups = $state<BackupInfo[]>([]);
@@ -39,6 +40,7 @@
   let cloud = $state(false);
   let thinking = $state(true);
   let selfCheck = $state(true);
+  let extraPrompt = $state('');
   let apiKey = $state('');
   let keySaved = $state(false);
   // 写作参数 of the model being edited, and its defaults (none for a model not saved yet).
@@ -61,6 +63,7 @@
     modelUrl = m?.url ?? (cloud ? '' : 'http://127.0.0.1:5002');
     thinking = m?.thinking ?? cloud;
     selfCheck = m?.selfCheck ?? cloud;
+    extraPrompt = m?.extraPrompt ?? '';
     defaults = m ? m.proseDefaults : null;
     params = m ? { ...m.proseDefaults, ...m.samplers } : {};
     offline = !!m && !m.online && !cloud;
@@ -74,8 +77,8 @@
     // Only what differs from the defaults is kept, so a default that changes later still applies.
     const samplers = Object.fromEntries(Object.entries(params).filter(([k, v]) => defaults && v !== defaults[k]));
     const fields: api.ModelFields = cloud
-      ? { name: modelName, kind: 'deepseek', thinking, selfCheck, apiKey, samplers }
-      : { name: modelName, url: modelUrl, thinking, selfCheck, samplers };
+      ? { name: modelName, kind: 'deepseek', thinking, selfCheck, extraPrompt, apiKey, samplers }
+      : { name: modelName, url: modelUrl, thinking, selfCheck, extraPrompt, samplers };
     task('正在保存……', async () => {
       if (id === 'new') await api.addModel(fields);
       else if (id) await api.updateModel(id, fields);
@@ -249,6 +252,16 @@
       <button type="button" class="chip" class:on={!selfCheck} onclick={() => (selfCheck = false)}>不检查</button>
     </div>
     <p class="lead">写完自检：每段写完后对照前文检查，发现前后矛盾就改一遍，原版留作上一个版本。</p>
+    <h3 class="extra-head">附加提示词</h3>
+    <textarea
+      id="model-extra"
+      rows="3"
+      maxlength="4000"
+      placeholder="可以不填。比如从 SillyTavern 预设里摘出来的要求"
+      bind:value={extraPrompt}
+      use:autosize={extraPrompt}
+    ></textarea>
+    <p class="lead">这个模型写正文、替我写时都会带上这段话，所有故事都生效。{extraPrompt.trim() ? `约 ${extraPrompt.trim().length} 字，会占用前文记忆的空间。` : ''}</p>
     {#if defaults}
       {@const idle = cloud && thinking}
       <div class="params-head">
@@ -555,6 +568,21 @@
     display: grid;
     gap: 8px;
     margin-top: 6px;
+  }
+  .extra-head {
+    margin-top: 10px;
+  }
+  .password textarea {
+    width: 100%;
+    font: 15px/1.6 var(--sans);
+    color: var(--ink);
+    background: var(--field);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 12px;
+    outline: none;
+    resize: none;
+    -webkit-appearance: none;
   }
   .password input:not([type='range']) {
     width: 100%;
