@@ -7,7 +7,6 @@
   import { saveFromUrl } from '../lib/files.ts';
   import { getTheme, setTheme, type Theme } from '../lib/theme.ts';
   import { getSpeed, setSpeed, type Speed } from '../lib/pace.ts';
-  import { autosize } from '../lib/autosize.ts';
   import TabBar from '../components/TabBar.svelte';
 
   let backups = $state<BackupInfo[]>([]);
@@ -255,11 +254,10 @@
     <h3 class="extra-head">附加提示词</h3>
     <textarea
       id="model-extra"
-      rows="3"
+      rows="6"
       maxlength="4000"
       placeholder="可以不填。比如从 SillyTavern 预设里摘出来的要求"
       bind:value={extraPrompt}
-      use:autosize={extraPrompt}
     ></textarea>
     <p class="lead">这个模型写正文、替我写时都会带上这段话，所有故事都生效。{extraPrompt.trim() ? `约 ${extraPrompt.trim().length} 字，会占用前文记忆的空间。` : ''}</p>
     {#if defaults}
@@ -582,6 +580,7 @@
     padding: 9px 12px;
     outline: none;
     resize: none;
+    overflow-y: auto;
     -webkit-appearance: none;
   }
   .password input:not([type='range']) {
