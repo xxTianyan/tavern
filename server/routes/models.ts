@@ -13,7 +13,7 @@ export async function modelRoutes(app: FastifyInstance) {
 
   app.post<Fields>('/api/models', (req, reply) => {
     const body = req.body ?? {};
-    if (body.kind === 'deepseek') {
+    if (body.kind === 'deepseek' || body.kind === 'gemini') {
       if (!body.apiKey?.trim()) return reply.code(400).send({ error: '请填写 API Key' });
     } else if (!body.url?.trim()) return reply.code(400).send({ error: '请填写地址' });
     const { apiKey: _k, ...entry } = models.addModel(body);

@@ -112,20 +112,24 @@ export interface BranchInfo {
   activeAt: string;
 }
 
-// A model service the reader registered in 设置: KoboldCpp at an address, or DeepSeek's cloud API.
+// The cloud APIs a model entry can be.
+export type CloudKind = 'deepseek' | 'gemini';
+
+// A model service the reader registered in 设置: KoboldCpp at an address, or a cloud API.
 export interface ModelEntry {
   id: string;
   name: string;
-  // KoboldCpp's address. For DeepSeek, the API address (normally https://api.deepseek.com).
+  // KoboldCpp's address. For a cloud API, its address (normally https://api.deepseek.com, or
+  // https://generativelanguage.googleapis.com/v1beta for Gemini).
   url: string;
   // Missing for KoboldCpp.
-  kind?: 'deepseek';
-  // DeepSeek only: the API key.
+  kind?: CloudKind;
+  // Cloud only: the API key.
   apiKey?: string;
-  // Whether story prose thinks first (先思考再写). Missing: yes for DeepSeek, no for local models.
+  // Whether story prose thinks first (先思考再写). Missing: yes for cloud models, no for local ones.
   thinking?: boolean;
   // 写完自检: each new beat is checked against the story so far and revised if it contradicts it.
-  // Missing: yes for DeepSeek, no for local models.
+  // Missing: yes for cloud models, no for local ones.
   selfCheck?: boolean;
   // 附加提示词: the reader's own instructions for this model (say, rules taken from a SillyTavern preset),
   // added after the writing rules for prose, 替我写 and revisions.
@@ -143,10 +147,10 @@ export interface ModelInfo extends Omit<ModelEntry, 'apiKey'> {
   // The one every story uses.
   preferred: boolean;
   online: boolean;
-  // What KoboldCpp reports when it is running; for DeepSeek, the model name.
+  // What KoboldCpp reports when it is running; for a cloud API, the model name.
   model?: string;
   maxContext?: number;
-  // DeepSeek: account balance, and why it can't be used right now.
+  // Cloud: account balance (DeepSeek only), and why it can't be used right now.
   balance?: string;
   error?: string;
   // The prose samplers without the reader's settings, for 设置's "恢复默认".

@@ -8,6 +8,6 @@ export function friendlyError(err: unknown): string {
   const status = msg.match(/模型服务返回 (\d+)/);
   if (status) return `模型服务出错（错误码 ${status[1]}），请稍后再试`;
   if (/JSON|Unexpected token|Unexpected end/i.test(msg)) return '模型输出的格式不对，请再试一次';
-  if (/[一-鿿]/.test(msg)) return msg;
+  if (/[一-鿿]/.test(msg)) return msg.trim();
   return '出了点问题，请再试一次';
 }

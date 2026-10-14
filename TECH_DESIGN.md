@@ -93,6 +93,21 @@ KoboldCpp 同时提供原生接口和 OpenAI 兼容接口，两者都只在本�
 - **错误**：401 → Key 不对；402 或余额不可用 → 余额不足；429 → 太频繁；`content_filter` → "这段内容被 DeepSeek 拦截了"；网络不通 → "连不上 DeepSeek，请检查网络"。
 - **排队**：仍走同一个 GPU 队列（串行）。云端其实可以并行，但串行保证正文和后台整理的先后顺序不变，DeepSeek 很快，等待可以忽略。
 
+### 4.1.3 Gemini 云端（2026-10-14）
+
+用户希望再接一个云端模型。用户的决定：只用 Gemini 3.8 Flash（当前最新的正式版 Flash），和 DeepSeek 一样不给型号选项。
+
+- **登记和选择**：和 DeepSeek 相同（§4.1.2）：设置页"添加 Gemini"，填名字、API Key（在 aistudio.google.com 创建）；条目 `kind: 'gemini'`，地址默认 `https://generativelanguage.googleapis.com/v1beta`；云端从不被自动选上。探测用 `GET /models/gemini-3.8-flash`（顺带读上下文上限），Gemini 没有查余额的接口。两个云端适配层共用的部分（ChatML 拆回 messages、代替语法的检查、网络错误的提示）在 `server/llm/cloud.ts`。
+- **接口**：用原生的 `generateContent` / `streamGenerateContent?alt=sse`（Key 放 `x-goog-api-key` 头），不用 OpenAI 兼容接口：兼容接口不能设置安全过滤。第一个 system 作为 `systemInstruction`，assistant 变成 `model`，相邻同一方的消息合并。四类安全过滤（骚扰、仇恨、色情、危险）和公民诚信一律设为 `OFF`；仍被拦（`promptFeedback.blockReason`，或结束原因是 SAFETY / PROHIBITED_CONTENT / RECITATION 等）时提示"这段内容被 Gemini 拦截了"。
+- **接着写**：最新的 Gemini 模型不接受最后一条是 model 的预填（SillyTavern 对 3.6 / 3.7 Flash 等改成按 user 发），所以已写的部分作为一条完整的 model 消息，后面加一条 user："从上一段最后一个字后面直接接上，不要重复"。回复开头如果把已写部分的结尾又写了一遍（至少 4 个字），流式时先扣住开头一段（最多 300 字）判断，重复的部分去掉。
+- **思考**：Gemini 3 的思考关不掉，只能选级别（3.8 Flash 有低 / 中 / 高）。"先思考再写"开着时正文用"高"，"直接写"、接着写和后台任务用"低"。思考计入 `maxOutputTokens`，所以它设为"正文上限 + 思考余量"（高 16000、低 4000），正文本身的长度上限由适配层按已写字数估算后自己截断（报 `length`，和 KoboldCpp 一样会回退到完整句子）。思考内容不要（`thought: true` 的部分丢掉）。只有思考没有正文的回答自动重新请求（最多 3 次）。
+- **采样**：只开放温度，默认 1.0。Google 对 Gemini 3 的建议是温度保持 1.0，调低可能出现循环或质量下降，所以后台任务（在本地模型上用 0.3 之类的低温度）在 Gemini 上也用 1.0；只有读者在"写作参数"里调的正文温度会改变它。思考时温度照样生效（和 DeepSeek 不同），设置页不把滑块变灰。
+- **代替语法**：JSON 语法改用 JSON 模式（`responseMimeType: application/json`），并按语法的字段生成 `responseSchema`（年龄是整数、列表是字符串数组、是否是布尔值，字段都必填、按顺序）；非流式调用仍用 `fits` 检查、不合格最多重试 3 次。停止词最多 5 个，ChatML 的停止标记去掉。
+- **错误**：Key 不对（`API_KEY_INVALID`）、403 没有权限、所在地区不能用、404 模型用不了、429 太频繁或额度用完，各有中文提示。
+- **预算和缓存**：沿用云端的预算 60000 和按 20 段一批丢弃历史（`historyStep`），Gemini 对相同的提示词前缀有隐式缓存。
+- **隐私**：设置页提示免费额度下 Google 可能用这些内容改进产品。
+- **待验证**：以上都是按 Google 文档和假服务测的，还没在真实接口上试过（需要用户的 API Key）：3.8 Flash 是否接受这些安全设置、思考"高"的等待时间、接着写的衔接、温度 1.0 的正文质量。
+
 ### 4.2 中文输出约束
 
 需求文档 §4.1 要求框架内容全部是中文。所有结构化输出（角色卡字段、精简版、章节名、状态、记忆）都经过 `server/llm/grammar.ts` 中的语法约束，禁止出现英文字母，只放行 `{{char}}`、`{{user}}`、`<START>` 这类角色卡占位符。小说正文（正文、替我写、文风范文）用 `CHINESE_TEXT` 约束，同样不能出现英文字母：测试中正文偶尔冒出"fancy""Lvl"这类词。

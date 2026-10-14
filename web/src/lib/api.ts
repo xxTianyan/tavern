@@ -14,6 +14,7 @@ import type {
   CharacterFields,
   CharacterInput,
   CharacterKind,
+  CloudKind,
   GenEvent,
   ImpersonateEvent,
   ModelInfo,
@@ -63,11 +64,11 @@ export const getGeneration = () => json<{ storyId: number | null }>('/api/genera
 export const getApp = () => json<{ lastStoryId: number | null }>('/api/app');
 export const getStatus = () => json<ModelStatus>('/api/status');
 export const listModels = () => json<ModelInfo[]>('/api/models');
-// For DeepSeek, `kind: 'deepseek'` with the model name and API key (left empty to keep the saved key).
+// For a cloud model, its `kind` with the API key (left empty to keep the saved key).
 export interface ModelFields {
   name: string;
   url?: string;
-  kind?: 'deepseek';
+  kind?: CloudKind;
   apiKey?: string;
   thinking?: boolean;
   selfCheck?: boolean;

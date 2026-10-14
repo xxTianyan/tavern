@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import type { BackupInfo, ModelInfo } from '../../../shared/types.ts';
+  import type { BackupInfo, CloudKind, ModelInfo } from '../../../shared/types.ts';
   import { samplerParams } from '../../../shared/samplers.ts';
   import * as api from '../lib/api.ts';
   import { go } from '../lib/router.svelte.ts';
@@ -35,8 +35,8 @@
   let editing = $state<string | null>(null);
   let modelName = $state('');
   let modelUrl = $state('');
-  // DeepSeek's fields; `cloud` says which kind of form is open.
-  let cloud = $state(false);
+  // A cloud model's fields; `cloud` says which kind of form is open (null: KoboldCpp).
+  let cloud = $state<CloudKind | null>(null);
   let thinking = $state(true);
   let selfCheck = $state(true);
   let extraPrompt = $state('');
@@ -55,13 +55,25 @@
     }
   }
   onMount(loadModels);
-  function editModel(m: ModelInfo | null, asCloud = false) {
+  const CLOUD: Record<CloudKind, { name: string; keyFrom: string; note: string }> = {
+    deepseek: {
+      name: 'DeepSeek',
+      keyFrom: 'platform.deepseek.com',
+      note: '故事内容会发到 DeepSeek 的服务器。DeepSeek 有内容审核，部分内容可能写不出来。',
+    },
+    gemini: {
+      name: 'Gemini',
+      keyFrom: 'aistudio.google.com',
+      note: '用的是 Gemini 3.8 Flash，故事内容会发到 Google 的服务器；免费额度下 Google 可能用这些内容改进产品。安全过滤已经关掉，但部分内容仍可能被拦截。',
+    },
+  };
+  function editModel(m: ModelInfo | null, asCloud: CloudKind | null = null) {
     editing = m?.id ?? 'new';
-    cloud = m ? m.kind === 'deepseek' : asCloud;
-    modelName = m?.name ?? (cloud ? 'DeepSeek' : '');
+    cloud = m ? (m.kind ?? null) : asCloud;
+    modelName = m?.name ?? (cloud ? CLOUD[cloud].name : '');
     modelUrl = m?.url ?? (cloud ? '' : 'http://127.0.0.1:5002');
-    thinking = m?.thinking ?? cloud;
-    selfCheck = m?.selfCheck ?? cloud;
+    thinking = m?.thinking ?? !!cloud;
+    selfCheck = m?.selfCheck ?? !!cloud;
     extraPrompt = m?.extraPrompt ?? '';
     defaults = m ? m.proseDefaults : null;
     params = m ? { ...m.proseDefaults, ...m.samplers } : {};
@@ -76,7 +88,7 @@
     // Only what differs from the defaults is kept, so a default that changes later still applies.
     const samplers = Object.fromEntries(Object.entries(params).filter(([k, v]) => defaults && v !== defaults[k]));
     const fields: api.ModelFields = cloud
-      ? { name: modelName, kind: 'deepseek', thinking, selfCheck, extraPrompt, apiKey, samplers }
+      ? { name: modelName, kind: cloud, thinking, selfCheck, extraPrompt, apiKey, samplers }
       : { name: modelName, url: modelUrl, thinking, selfCheck, extraPrompt, samplers };
     task('正在保存……', async () => {
       if (id === 'new') await api.addModel(fields);
@@ -233,10 +245,10 @@
         autocapitalize="off"
         autocorrect="off"
         autocomplete="off"
-        placeholder={keySaved ? 'API Key 已填写，留空不改' : 'API Key（在 platform.deepseek.com 创建）'}
+        placeholder={keySaved ? 'API Key 已填写，留空不改' : `API Key（在 ${CLOUD[cloud].keyFrom} 创建）`}
         bind:value={apiKey}
       />
-      <p class="lead">故事内容会发到 DeepSeek 的服务器。DeepSeek 有内容审核，部分内容可能写不出来。</p>
+      <p class="lead">{CLOUD[cloud].note}</p>
     {:else}
       <input id="model-name" placeholder="名字，比如：27B 精写" bind:value={modelName} />
       <input id="model-url" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="地址，比如：http://127.0.0.1:5002" bind:value={modelUrl} />
@@ -261,7 +273,7 @@
     ></textarea>
     <p class="lead">这个模型写正文、替我写时都会带上这段话，所有故事都生效。{extraPrompt.trim() ? `约 ${extraPrompt.trim().length} 字，会占用前文记忆的空间。` : ''}</p>
     {#if defaults}
-      {@const idle = cloud && thinking}
+      {@const idle = cloud === 'deepseek' && thinking}
       <div class="params-head">
         <h3>写作参数</h3>
         <button type="button" class="link" onclick={() => (params = { ...defaults })}>恢复默认</button>
@@ -272,7 +284,7 @@
         <p class="lead">模型没在运行，看不出大小，默认值按小模型显示。</p>
       {/if}
       <div class="params" class:idle>
-        {#each samplerParams(cloud) as p (p.key)}
+        {#each samplerParams(!!cloud) as p (p.key)}
           <label class="param">
             <span class="param-name">{p.name}<b>{params[p.key]?.toFixed(2)}</b></span>
             <input type="range" min={p.min} max={p.max} step={p.step} disabled={idle} bind:value={params[p.key]} />
@@ -305,7 +317,7 @@
 
     <section>
       <h2>模型</h2>
-      <p class="lead">所有故事都用标着"使用中"的模型。它是本地模型但没在运行时，会改用另一个正在运行的本地模型；不会自动换成 DeepSeek。</p>
+      <p class="lead">所有故事都用标着"使用中"的模型。它是本地模型但没在运行时，会改用另一个正在运行的本地模型；不会自动换成云端模型。</p>
       {#if models === null}
         <p class="lead">检查中……</p>
       {:else}
@@ -316,7 +328,7 @@
             <div class="row">
               <button class="model" onclick={() => editModel(m)}>
                 <span><i class="dot" class:on={m.online}></i>{m.name}</span>
-                {#if m.kind === 'deepseek'}
+                {#if m.kind}
                   <small>{m.online ? `可以使用 · ${m.thinking === false ? '直接写' : '先思考再写'}${m.selfCheck === false ? '' : ' · 写完自检'}` : (m.error ?? '连不上')}{m.balance ? ` · 余额 ${m.balance}` : ''}</small>
                 {:else}
                   <small>{m.online ? `运行中 · ${m.thinking ? '先思考再写 · ' : ''}${m.selfCheck ? '写完自检 · ' : ''}${m.model}` : `没有运行 · ${m.url}`}</small>
@@ -330,7 +342,8 @@
           {@render modelForm(null)}
         {:else}
           <button class="row" onclick={() => editModel(null)}><span>添加本地模型</span><em>KoboldCpp 的地址</em></button>
-          <button class="row" onclick={() => editModel(null, true)}><span>添加 DeepSeek</span><em>云端，需要 API Key</em></button>
+          <button class="row" onclick={() => editModel(null, 'deepseek')}><span>添加 DeepSeek</span><em>云端，需要 API Key</em></button>
+          <button class="row" onclick={() => editModel(null, 'gemini')}><span>添加 Gemini</span><em>云端，需要 API Key</em></button>
         {/if}
         <button class="row" disabled={!!busy} onclick={loadModels}><span>重新检测</span><em>刚打开或关掉了模型</em></button>
       {/if}

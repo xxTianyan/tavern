@@ -1,91 +1,24 @@
 // DeepSeek's cloud API (OpenAI-style chat completions), behind the same calls as the KoboldCpp
-// adapter. Callers build Qwen ChatML text; it is split back into messages here, and the text after
-// the empty think block becomes an assistant prefix (DeepSeek's chat prefix completion).
+// adapter. The ChatML prompt is split back into messages (cloud.ts), and the text after the empty
+// think block becomes an assistant prefix (DeepSeek's chat prefix completion).
 //
-// What KoboldCpp does with a GBNF grammar is done here by checking: JSON grammars turn on JSON mode
-// and the reply must parse with every key the grammar names; grammars from grammar.ts also forbid
-// Latin letters, so a reply that has them is asked for again (non-streaming calls only).
+// What KoboldCpp does with a GBNF grammar is done here by checking (cloud.ts fits): JSON grammars
+// turn on JSON mode, and a reply that doesn't fit is asked for again (non-streaming calls only).
 import type { GenParams, StreamChunk } from './kobold.ts';
-import { friendlyError } from './errors.ts';
+import { fits, grammarKeys, isJsonGrammar, offline as cloudOffline, toMessages, type Message as Base } from './cloud.ts';
+
+const offline = (err: unknown) => cloudOffline(err, 'DeepSeek');
 
 export const DEEPSEEK_URL = 'https://api.deepseek.com';
 // Only Flash is offered (the reader's choice, 2026-10-04); entries saved with Pro use it too.
 export const DEEPSEEK_MODEL = 'deepseek-flash';
 export const DEEPSEEK_CONTEXT = 1_000_000;
 
-interface Message {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-  prefix?: boolean;
-}
+type Message = Base & { prefix?: boolean };
 
-const TURN = /<\|im_start\|>(system|user|assistant)\n([\s\S]*?)<\|im_end\|>\n?/g;
-const OPEN_ANSWER = /^<\|im_start\|>assistant\n(?:<think>\n\n<\/think>\n\n)?([\s\S]*)$/;
-const PLACEHOLDERS = /\{\{char\}\}|\{\{user\}\}|<START>/gi;
 const MAX_ATTEMPTS = 3;
 // Thinking counts against max_tokens. In tests it took 70 to 600 tokens a beat.
 const THINKING_ROOM = 4000;
-
-// ChatML text back into messages. A system turn after the first (the note before the last turn) is
-// folded into the turn after it, since chat APIs expect the system prompt only at the top.
-export function toMessages(prompt: string): { messages: Message[]; prefix: string } {
-  const turns: Message[] = [];
-  for (const m of prompt.matchAll(TURN)) turns.push({ role: m[1] as Message['role'], content: m[2] });
-  // The answer left open at the end (no <|im_end|> after it).
-  const prefix = prompt.slice(prompt.lastIndexOf('<|im_start|>')).match(OPEN_ANSWER)?.[1] ?? '';
-
-  const messages: Message[] = [];
-  let carry = '';
-  for (const [i, t] of turns.entries()) {
-    if (t.role === 'system' && i > 0) {
-      carry += `${t.content}\n\n`;
-      continue;
-    }
-    if (carry && t.role === 'user') {
-      messages.push({ ...t, content: carry + t.content });
-      carry = '';
-    } else {
-      if (carry) messages.push({ role: 'user', content: carry.trim() });
-      carry = '';
-      messages.push(t);
-    }
-  }
-  if (carry) messages.push({ role: 'user', content: carry.trim() });
-  return { messages, prefix };
-}
-
-// The fields of a grammar.ts objectGrammar, in order, with the rule each one follows.
-const grammarFields = (grammar: string) => [...grammar.matchAll(/"\\"(\w+)\\":" ws (\w+)/g)].map((m) => [m[1], m[2]]);
-const grammarKeys = (grammar: string) => grammarFields(grammar).map(([k]) => k);
-
-// What each grammar.ts field rule allows, checked on the parsed value.
-const RULE_CHECKS: Record<string, (v: unknown) => boolean> = {
-  str: (v) => typeof v === 'string',
-  gender: (v) => typeof v === 'string',
-  age: (v) => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 99,
-  list: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string'),
-  bool: (v) => typeof v === 'boolean',
-};
-const isJsonGrammar = (grammar?: string) => !!grammar?.startsWith('root ::= "{"');
-
-function hasLatin(value: unknown): boolean {
-  if (typeof value === 'string') return /[A-Za-z]/.test(value.replace(PLACEHOLDERS, ''));
-  if (Array.isArray(value)) return value.some(hasLatin);
-  if (value && typeof value === 'object') return Object.values(value).some(hasLatin);
-  return false;
-}
-
-// Whether a whole reply meets what the grammar would have enforced.
-function fits(text: string, grammar?: string): boolean {
-  if (!grammar) return true;
-  if (!isJsonGrammar(grammar)) return !hasLatin(text);
-  try {
-    const obj = JSON.parse(text);
-    return grammarFields(grammar).every(([k, rule]) => RULE_CHECKS[rule]?.(obj[k]) ?? k in obj) && !hasLatin(obj);
-  } catch {
-    return false;
-  }
-}
 
 async function failure(res: Response): Promise<Error> {
   if (res.status === 401) return new Error('DeepSeek 的 API Key 不对，请在设置里检查');
@@ -94,14 +27,6 @@ async function failure(res: Response): Promise<Error> {
   const detail = await res.text().catch(() => '');
   if (res.status === 400) console.error('DeepSeek 400:', detail.slice(0, 500));
   return new Error(`模型服务返回 ${res.status}`);
-}
-
-// Network failures say DeepSeek rather than the KoboldCpp message friendlyError would give.
-function offline(err: unknown): never {
-  if (err instanceof Error && /[一-鿿]/.test(err.message)) throw err;
-  if ((err as Error)?.name === 'AbortError') throw err;
-  const msg = friendlyError(err);
-  throw new Error(msg.includes('KoboldCpp') ? '连不上 DeepSeek，请检查网络' : msg);
 }
 
 interface BalanceInfo {
@@ -155,7 +80,8 @@ export class DeepSeek {
   }
 
   private body(prompt: string, params: GenParams, stream: boolean) {
-    const { messages, prefix } = toMessages(prompt);
+    const { messages: turns, prefix } = toMessages(prompt);
+    const messages: Message[] = turns;
     const json = isJsonGrammar(params.grammar);
     if (json) {
       // JSON mode wants the word "json" in the prompt; naming the keys stands in for the grammar.
