@@ -84,7 +84,12 @@ function readChunks(bytes: Uint8Array): Chunk[] {
   return chunks;
 }
 
-const latin1 = (b: Uint8Array) => String.fromCharCode(...b);
+// In slices: cards with big world books carry several MB of text, too many arguments for one call.
+function latin1(b: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < b.length; i += 0x8000) out += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return out;
+}
 
 // Returns tEXt/iTXt entries by keyword.
 function readText(bytes: Uint8Array): Map<string, string> {
